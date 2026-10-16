@@ -1,0 +1,147 @@
+﻿# ==================================================================
+#  СКВОЗНОЙ ТЕСТ: настоящие Setup-Windows.ps1 и Undo-Setup.ps1 целиком,
+#  но команды Windows подменены (реестр — FakeKey, точка восстановления,
+#  winget, Store — заглушки). Проверяется то, что видит окно приложения:
+#  события хода работы, итоговый отчёт, журнал отката, applied.json —
+#  и что откат возвращает реестр в исходное состояние.
+#  Запуск: pwsh ./tests/Flow.Tests.ps1
+# ==================================================================
+
+param([string]$App = (Join-Path (Join-Path $PSScriptRoot '..') 'app'))
+$ErrorActionPreference = 'Continue'
+. (Join-Path $PSScriptRoot 'TestHelpers.ps1')
+
+$work = Join-Path ([IO.Path]::GetTempPath()) ('opt-flow-' + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $work | Out-Null
+Copy-Item (Join-Path $App '*') $work
+foreach ($d in 'data', 'desk', 'run1', 'run2', 'run3') { New-Item -ItemType Directory -Path (Join-Path $work $d) | Out-Null }
+
+$global:FakeHKLM = New-Object FakeKey
+$global:FakeHKU = New-Object FakeKey
+$global:FakeSid = 'S-1-5-21-FLOW'
+[void]$global:FakeHKU.CreateSubKey($global:FakeSid)
+# Этот раздел в Windows есть всегда (точка восстановления пишет туда без журнала)
+[void]$global:FakeHKLM.CreateSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore')
+$global:FakeWork = $work
+$global:FakeRestoreCreates = $true
+$global:FakeAsk = $false
+$global:FakeWinget = New-Object System.Collections.ArrayList
+$global:FakeRemoved = New-Object System.Collections.ArrayList
+
+# Заглушки подключаются в скрипт сразу после Options.ps1 и перекрывают функции из Common/Engine
+@'
+function Test-IsAdmin { $true }
+function Get-SessionUser { [pscustomobject]@{ Name = 'PC\user'; Sid = $global:FakeSid; IsOther = $false; Profile = $global:FakeWork } }
+function Get-UserDesktop { Join-Path $global:FakeWork 'desk' }
+function Split-RegPath([string]$path) {
+    if ($path -match '^(HKLM|HKEY_LOCAL_MACHINE):?\\(.*)$') { return @{ Root = $global:FakeHKLM; Sub = $Matches[2]; Id = 'HKLM\' + $Matches[2] } }
+    if ($path -match '^(HKCU|HKEY_CURRENT_USER):?\\(.*)$') { $rest = $Matches[2]; return @{ Root = $global:FakeHKU; Sub = "$($global:FakeSid)\$rest"; Id = "HKU\$($global:FakeSid)\$rest" } }
+    if ($path -match '^(HKU|HKEY_USERS):?\\(.*)$') { return @{ Root = $global:FakeHKU; Sub = $Matches[2]; Id = 'HKU\' + $Matches[2] } }
+    throw "bad $path"
+}
+function Get-HwInfo { [pscustomobject]@{ Vendors = @('intel'); Gpus = @(); IsLaptop = $false; RamGB = 16; HasEthernet = $false; HasGpuAudio = $false; Build = 26100 } }
+function Enable-ComputerRestore { }
+function Get-ComputerRestorePoint { $global:FakePoints }
+function Checkpoint-Computer { if ($global:FakeRestoreCreates) { $global:FakePoints = @($global:FakePoints) + [pscustomobject]@{ SequenceNumber = @($global:FakePoints).Count + 1; Description = 'OptimizerPC' } } else { Write-Error 'restore off' } }
+function Get-AppxPackage { if ($Name -eq 'Clipchamp.Clipchamp' -or $args -contains 'Clipchamp.Clipchamp') { [pscustomobject]@{ Name = 'Clipchamp.Clipchamp'; PackageFullName = 'Clipchamp.Clipchamp_1.0_x64'; PackageFamilyName = 'Clipchamp.Clipchamp_yxz26nhyzhsrt' } } }
+function Remove-AppxPackage { [void]$global:FakeRemoved.Add('appx') }
+function Get-AppxProvisionedPackage { [pscustomobject]@{ DisplayName = 'Clipchamp.Clipchamp'; PackageName = 'Clipchamp.Clipchamp_1.0_neutral' } }
+function Remove-AppxProvisionedPackage { [void]$global:FakeRemoved.Add('prov') }
+function winget { [void]$global:FakeWinget.Add(($args -join ' ')); $global:LASTEXITCODE = $(if ($args[0] -eq 'list') { 1 } else { 0 }) }
+function Get-Command { [CmdletBinding()] param([Parameter(Position = 0)][string]$Name) if ($Name -eq 'winget') { 'winget' } else { Microsoft.PowerShell.Core\Get-Command @PSBoundParameters } }
+function Get-Process { }
+function Open-AsUser { }
+function Start-Transcript { }
+function Stop-Transcript { }
+function Write-Host { }
+$OptData = Join-Path $global:FakeWork 'data'
+$OptJournalFile = Join-Path $OptData 'undo.json'
+$OptAppliedFile = Join-Path $OptData 'applied.json'
+if ($global:FakeAskOverride) { function Ask { $global:FakeAsk } }
+'@ | Set-Content (Join-Path $work 'Mocks.ps1') -Encoding UTF8
+foreach ($s in 'Setup-Windows.ps1', 'Undo-Setup.ps1') {
+    $p = Join-Path $work $s
+    $text = [IO.File]::ReadAllText($p)
+    $text = $text.Replace(". (Join-Path `$PSScriptRoot 'Options.ps1')", ". (Join-Path `$PSScriptRoot 'Options.ps1')`r`n. (Join-Path `$PSScriptRoot 'Mocks.ps1')")
+    [IO.File]::WriteAllText($p, $text, (New-Object System.Text.UTF8Encoding($true)))
+}
+if (-not $env:ProgramData) { $env:ProgramData = [IO.Path]::GetTempPath() }
+
+function Read-Events([string]$dir) {
+    $f = Join-Path $dir 'progress.jsonl'
+    if (-not (Test-Path $f)) { return @() }
+    @(Get-Content $f -Encoding UTF8 | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json })
+}
+
+# Что выбрано: только «реестровые» пункты, точка восстановления, одно приложение и одна программа
+$regOnly = 'GamingTweaks', 'DarkTheme', 'ClassicContextMenu', 'ExplorerTweaks', 'StorageSense', 'DisableDeliveryOpt', 'BlockDriverUpdates'
+$global:OptLang = 'ru'
+. (Join-Path $App 'Common.ps1'); . (Join-Path $App 'Options.ps1')
+$toggles = [ordered]@{}; $remove = [ordered]@{}
+foreach ($o in $Options) {
+    if ($o.Kind -eq 'Toggle') { $toggles[$o.Name] = ($o.Name -in $regOnly -or $o.Name -eq 'CreateRestorePoint') }
+    if ($o.Kind -eq 'Remove') { $remove[$o.Name] = ($o.Name -eq 'App_Clipchamp') }
+}
+$settings = Join-Path $work 'settings.json'
+[ordered]@{ Toggles = $toggles; Remove = $remove; Programs = @{ Steam = $true } } | ConvertTo-Json -Depth 4 | Set-Content $settings -Encoding UTF8
+$snapLM = $global:FakeHKLM.TotalCount(); $snapU = $global:FakeHKU.TotalCount()
+
+# ---------- Настройка ----------
+$run1 = Join-Path $work 'run1'
+& (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang ru -RunDir $run1 -GuiPid 0
+$ev = Read-Events $run1
+$steps = @($ev | Where-Object t -eq 'step')
+$done = $ev | Where-Object t -eq 'done' | Select-Object -Last 1
+Check 'start event first' ($ev[0].t -eq 'start' -and $ev[0].n -eq $steps.Count)
+Check 'steps: restore + 7 tweaks + apps + programs + explorer' ($steps.Count -eq 11)
+Check 'steps numbered 1..n' (($steps | ForEach-Object { [int]$_.i }) -join ',' -eq ((1..$steps.Count) -join ','))
+Check 'restore point step first' ($steps[0].text -eq 'Точка восстановления')
+Check 'explorer restart is the last step' ([array]::IndexOf(@($steps.text), 'Перезапуск проводника') -eq $steps.Count - 1)
+Check 'no fail events' (-not ($ev | Where-Object t -eq 'fail'))
+if ($ev | Where-Object t -eq 'fail') { $ev | Where-Object t -eq 'fail' | ForEach-Object { [Console]::WriteLine("  fail: $($_.text)") } }
+Check 'done event ok' ($done -and -not $done.aborted -and $done.problems -eq 0 -and $done.restart)
+Check 'summary report written' ($done -and (Test-Path $done.report) -and ((Get-Content $done.report -Raw) -match 'Всё применилось'))
+Check 'app removed for all users and image' ($global:FakeRemoved -contains 'appx' -and $global:FakeRemoved -contains 'prov')
+Check 'winget install Steam' ([bool]($global:FakeWinget | Where-Object { $_ -match '^install --id Valve.Steam' }))
+foreach ($name in $regOnly) { $o = $Options | Where-Object Name -eq $name; Check "$name applied" ([bool](& { . (Join-Path $work 'Mocks.ps1'); Test-OptApplied $o })) }
+$journal = Get-Content (Join-Path $work 'data\undo.json') -Raw | ConvertFrom-Json
+$jOpts = @($journal.Entries | ForEach-Object Opt | Select-Object -Unique)
+Check 'journal has every applied item and the app' (-not ($regOnly | Where-Object { $jOpts -notcontains $_ }) -and $jOpts -contains 'App_Clipchamp')
+Check 'restore point not in journal' ($jOpts -notcontains 'CreateRestorePoint' -and -not ($journal.Entries | Where-Object Name -eq 'SystemRestorePointCreationFrequency'))
+Check 'restore frequency value cleaned up' ($null -eq $global:FakeHKLM.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore', $false) -or -not ($global:FakeHKLM.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore', $false).GetValueNames() -contains 'SystemRestorePointCreationFrequency'))
+$applied = Get-Content (Join-Path $work 'data\applied.json') -Raw | ConvertFrom-Json
+Check 'applied.json marks applied items' ($applied.Toggles.GamingTweaks -and $applied.Toggles.App_Clipchamp -and -not $applied.Toggles.AtlasTweaks -and $applied.Programs.Steam -eq 'Valve.Steam')
+
+# ---------- Остановка, если точка восстановления не создалась ----------
+$global:FakeRestoreCreates = $false; $global:FakeAskOverride = $true; $global:FakeAsk = $false
+$before = $global:FakeHKU.TotalCount()
+$run2 = Join-Path $work 'run2'
+& (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang ru -RunDir $run2 -GuiPid 0
+$ev2 = Read-Events $run2
+$done2 = $ev2 | Where-Object t -eq 'done' | Select-Object -Last 1
+Check 'aborted when restore point fails and user says no' ($done2.aborted -and @($ev2 | Where-Object t -eq 'step').Count -eq 1 -and -not $done2.restart)
+Check 'nothing changed after abort' ($global:FakeHKU.TotalCount() -eq $before)
+$applied2 = Get-Content (Join-Path $work 'data\applied.json') -Raw | ConvertFrom-Json
+Check 'applied.json keeps earlier run' ($applied2.Toggles.GamingTweaks -and $applied2.Programs.Steam)
+$global:FakeAskOverride = $false; $global:FakeRestoreCreates = $true
+
+# ---------- Откат всего ----------
+$run3 = Join-Path $work 'run3'
+& (Join-Path $work 'Undo-Setup.ps1') -Lang ru -RunDir $run3 -GuiPid 0
+$ev3 = Read-Events $run3
+$done3 = $ev3 | Where-Object t -eq 'done' | Select-Object -Last 1
+Check 'undo: one step per item + finishing' (@($ev3 | Where-Object t -eq 'step').Count -eq $jOpts.Count + 1)
+Check 'undo: no fail events' (-not ($ev3 | Where-Object t -eq 'fail'))
+if ($ev3 | Where-Object t -eq 'fail') { $ev3 | Where-Object t -eq 'fail' | ForEach-Object { [Console]::WriteLine("  fail: $($_.text)") } }
+Check 'undo done' ($done3 -and $done3.problems -eq 0)
+Check 'registry back to original (HKLM)' ($global:FakeHKLM.TotalCount() -eq $snapLM)
+Check 'registry back to original (HKU)' ($global:FakeHKU.TotalCount() -eq $snapU)
+$journal3 = Get-Content (Join-Path $work 'data\undo.json') -Raw | ConvertFrom-Json
+Check 'journal empty after undo' (@($journal3.Entries | Where-Object { $_ }).Count -eq 0)
+$applied3 = Get-Content (Join-Path $work 'data\applied.json') -Raw | ConvertFrom-Json
+Check 'applied.json cleared for undone items' (-not $applied3.Toggles.GamingTweaks -and -not $applied3.Toggles.App_Clipchamp)
+Check 'store links page for removed app' (Test-Path (Join-Path $work 'desk\OptimizerPC\Вернуть приложения.html'))
+
+Remove-Item -Recurse -Force $work
+[Console]::WriteLine("passed: $global:TestPasses, failed: $global:TestFails")
+exit ([int]($global:TestFails -gt 0))

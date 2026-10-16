@@ -12,10 +12,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("PC Optimizer")]
 [assembly: AssemblyDescription("Windows 11 gaming optimizer")]
 [assembly: AssemblyProduct("OptimizerPC")]
-[assembly: AssemblyCopyright("Free to share")]
-[assembly: AssemblyVersion("1.0.0.0")]          // служебная, Windows её не показывает
-[assembly: AssemblyFileVersion("1")]
-[assembly: AssemblyInformationalVersion("1")]
+[assembly: AssemblyCopyright("MIT License")]
+// Номер версии подставляет build.sh (из $OptVersion в app/Common.ps1)
 
 static class Launcher
 {
@@ -31,6 +29,13 @@ static class Launcher
             string exeDir = Path.GetDirectoryName(asm.Location);
             string appDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OptimizerPC", "app");
             Directory.CreateDirectory(appDir);
+
+            // Файлы от прошлой версии, которых нет в этом .exe, удаляются — иначе старый скрипт мог бы подхватиться
+            var names = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in asm.GetManifestResourceNames())
+                if (name.StartsWith(Prefix)) names.Add(name.Substring(Prefix.Length));
+            foreach (string old in Directory.GetFiles(appDir))
+                if (!names.Contains(Path.GetFileName(old))) { try { File.Delete(old); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
 
             // Распаковка: файлы перезаписываются при каждом запуске, чтобы всегда была версия из этого .exe
             foreach (string name in asm.GetManifestResourceNames())
