@@ -1,0 +1,86 @@
+# Проверка кода и тесты на каждый push; сборка .exe/.zip; релиз — по тегу vX.Y.Z.
+# Подпись .exe (по желанию): секреты SIGN_PFX_BASE64 (сертификат .pfx в base64) и SIGN_PASS.
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PSScriptAnalyzer and syntax
+        shell: pwsh
+        run: |
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
+          ./tests/Lint.ps1
+
+  logic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Logic tests (fake registry)
+        shell: pwsh
+        run: ./tests/Logic.Tests.ps1
+      - name: Setup and undo end to end (mocked Windows)
+        shell: pwsh
+        run: ./tests/Flow.Tests.ps1
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Logic tests in Windows PowerShell 5.1
+        shell: powershell
+        run: ./tests/Logic.Tests.ps1
+      - name: Setup and undo end to end in Windows PowerShell 5.1
+        shell: powershell
+        run: ./tests/Flow.Tests.ps1
+      - name: Windows tests (WPF, real registry)
+        shell: powershell
+        run: ./tests/Windows.Tests.ps1
+
+  build:
+    needs: [lint, logic, windows]
+    runs-on: ubuntu-latest
+    env:
+      SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Mono
+        run: sudo apt-get update && sudo apt-get install -y mono-devel zip osslsigncode
+      - name: Tag matches app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          v=$(sed -n "s/^\$OptVersion *= *'\([0-9.]*\)'.*/\1/p" app/Common.ps1 | tr -d '\r')
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME != app version $v (app/Common.ps1)"; exit 1; }
+      - name: Signing certificate
+        if: env.SIGN_PFX_BASE64 != ''
+        run: |
+          echo "$SIGN_PFX_BASE64" | base64 -d > "$RUNNER_TEMP/sign.pfx"
+          echo "SIGN_PFX=$RUNNER_TEMP/sign.pfx" >> "$GITHUB_ENV"
+      - name: Build
+        env:
+          SIGN_PASS: ${{ secrets.SIGN_PASS }}
+        run: sh build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OptimizerPC
+          path: |
+            dist/OptimizerPC.exe
+            dist/OptimizerPC.zip
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/OptimizerPC.zip
+            dist/OptimizerPC.exe
+          generate_release_notes: true

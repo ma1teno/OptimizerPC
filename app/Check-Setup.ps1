@@ -69,7 +69,7 @@ $hw = Get-HwInfo
 Add-Result $sInfo ((T 'Тип: {0}, ОЗУ {1} ГБ' 'Type: {0}, RAM {1} GB') -f $(if ($hw.IsLaptop) { T 'ноутбук' 'laptop' } else { T 'настольный ПК' 'desktop' }), $hw.RamGB)
 if ($hw.Gpus) { foreach ($g in $hw.Gpus) { Add-Result $sInfo ((T 'Видеокарта: {0} (драйвер {1})' 'GPU: {0} (driver {1})') -f $g.Name, $g.DriverVersion) } }
 else { Add-Result $sWarn (T 'Видеокарта не определена' 'No graphics card detected') }
-$pnp = Get-PnpDevice -PresentOnly -Class Display | Where-Object { $_.InstanceId -match 'VEN_10DE&DEV_([0-9A-Fa-f]{4})' } | Select-Object -First 1
+$pnp = Get-PnpDevice -PresentOnly -Class Display -ErrorAction Ignore | Where-Object { $_.InstanceId -match 'VEN_10DE&DEV_([0-9A-Fa-f]{4})' } | Select-Object -First 1
 if ($pnp -and $pnp.InstanceId -match 'DEV_([0-9A-Fa-f]{4})') {
     if ([Convert]::ToInt32($Matches[1], 16) -ge 0x1E00) { Add-Result $sOK (T 'NVIDIA: свежий драйвер поставится с официального сайта' 'NVIDIA: latest driver will come from the official site') }
     else { Add-Result $sInfo (T 'NVIDIA GTX 10 или старше: свежие драйверы не выходят, будет драйвер из Центра обновления' 'NVIDIA GTX 10 or older: no new drivers, Windows Update driver will be used') }
@@ -122,8 +122,8 @@ if ($fail -eq 0) { Write-Host ("   " + ((T 'ИТОГ: можно запуска�
 else { Write-Host ("   " + ((T 'ИТОГ: ошибок {0}, предупреждений {1}' 'RESULT: {0} errors, {1} warnings') -f $fail, $warn)) -ForegroundColor Red }
 Write-Host "==============================================" -ForegroundColor Green
 
-$report = Join-Path ([Environment]::GetFolderPath('Desktop')) (T 'Отчёт проверки.txt' 'Check report.txt')
-$lines = @("OptimizerPC — $(Get-Date -Format 'yyyy-MM-dd HH:mm')", "OK $okc / $sWarn $warn / $sErr $fail", '')
+$report = Join-Path (Get-ReportDir -Create) (T 'Проверка перед настройкой.txt' 'Pre-setup check.txt')
+$lines = @("OptimizerPC $OptVersion — $(Get-Date -Format 'yyyy-MM-dd HH:mm')", "OK $okc / $sWarn $warn / $sErr $fail", '')
 $lines += $results | ForEach-Object { "[{0}] {1}{2}" -f $_.Status, $_.What, $(if ($_.Detail) { "  —  $($_.Detail)" } else { '' }) }
 Set-Content -Path $report -Value $lines -Encoding UTF8
 Write-Host ((T 'Отчёт сохранён: {0}' 'Report saved: {0}') -f $report)
