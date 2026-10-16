@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Гайд по настройке ПК · PC tuning guide</title>
+<style>
+  :root { --bg:#0E1015; --card:#171A22; --line:#262A35; --text:#E8EAF0; --muted:#8A90A2; --accent:#4F8CFF; --warn:#F2C14E; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 "Segoe UI", system-ui, sans-serif; }
+  .wrap { max-width:860px; margin:0 auto; padding:32px 20px 64px; }
+  header { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:28px; }
+  h1 { font-size:28px; margin:0 0 4px; font-weight:600; }
+  .sub { color:var(--muted); margin:0; }
+  .lang button { background:#20242E; color:var(--text); border:0; border-radius:8px; padding:6px 12px; cursor:pointer; font:inherit; }
+  .lang button.on { background:#1F2A44; color:var(--accent); }
+  nav { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:24px; }
+  nav a { color:var(--muted); text-decoration:none; background:var(--card); padding:6px 12px; border-radius:8px; font-size:14px; }
+  nav a:hover { color:var(--text); }
+  section { background:var(--card); border-radius:14px; padding:20px 24px; margin-bottom:14px; }
+  h2 { font-size:19px; margin:0 0 10px; font-weight:600; }
+  h3 { font-size:15px; margin:16px 0 6px; color:var(--accent); font-weight:600; }
+  ol, ul { padding-left:22px; margin:6px 0; }
+  li { margin:4px 0; }
+  .path { background:#20242E; padding:1px 7px; border-radius:6px; font-size:14px; white-space:nowrap; }
+  .note { border-left:3px solid var(--warn); padding:6px 12px; margin:10px 0; color:#d8d2bd; background:#1d1b14; border-radius:0 8px 8px 0; }
+  .muted { color:var(--muted); }
+  [data-l="en"] { display:none; }
+  body.en [data-l="ru"] { display:none; }
+  body.en [data-l="en"] { display:revert; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1><span data-l="ru">Гайд по настройке ПК</span><span data-l="en">PC tuning guide</span></h1>
+    <p class="sub"><span data-l="ru">Что приложение не может сделать само — 10 минут вручную.</span><span data-l="en">What the app cannot do by itself: 10 minutes by hand.</span></p>
+  </div>
+  <div class="lang"><button id="bru">RU</button> <button id="ben">EN</button></div>
+</header>
+
+<nav>
+  <a href="#monitor"><span data-l="ru">Монитор</span><span data-l="en">Monitor</span></a>
+  <a href="#bios">BIOS</a>
+  <a href="#gpu"><span data-l="ru">Видеокарта</span><span data-l="en">Graphics card</span></a>
+  <a href="#games"><span data-l="ru">В играх</span><span data-l="en">In games</span></a>
+  <a href="#laptop"><span data-l="ru">Ноутбук</span><span data-l="en">Laptop</span></a>
+  <a href="#care"><span data-l="ru">Обслуживание</span><span data-l="en">Upkeep</span></a>
+  <a href="#undo"><span data-l="ru">Если что-то не так</span><span data-l="en">If something breaks</span></a>
+</nav>
+
+<section id="monitor">
+  <h2><span data-l="ru">1. Частота монитора — самое важное</span><span data-l="en">1. Monitor refresh rate: the most important step</span></h2>
+  <div data-l="ru">
+    <p>Монитор на 144/165/240 Гц часто работает на 60 Гц, пока это не включить вручную.</p>
+    <ol>
+      <li><span class="path">Параметры → Система → Дисплей → Расширенные параметры дисплея</span></li>
+      <li>«Выберите частоту обновления» — поставь максимальную.</li>
+      <li>Подключай монитор кабелем <b>DisplayPort</b> (или HDMI 2.0+) <b>к видеокарте</b>, а не к разъёму на материнской плате.</li>
+      <li>Если есть пункт «Динамическая частота обновления» / G-Sync / FreeSync — включи его в меню монитора и в панели видеокарты.</li>
+    </ol>
+    <p class="muted">Проверить: открой testufo.com — он покажет реальную частоту.</p>
+  </div>
+  <div data-l="en">
+    <p>A 144/165/240 Hz monitor often runs at 60 Hz until you change it by hand.</p>
+    <ol>
+      <li><span class="path">Settings → System → Display → Advanced display</span></li>
+      <li>"Choose a refresh rate": pick the highest.</li>
+      <li>Use a <b>DisplayPort</b> (or HDMI 2.0+) cable plugged into the <b>graphics card</b>, not the motherboard.</li>
+      <li>If you have Variable Refresh Rate / G-Sync / FreeSync, enable it in the monitor menu and the GPU control panel.</li>
+    </ol>
+    <p class="muted">To check: open testufo.com, it shows your real refresh rate.</p>
+  </div>
+</section>
+
+<section id="bios">
+  <h2><span data-l="ru">2. BIOS (только настольный ПК)</span><span data-l="en">2. BIOS (desktop PCs only)</span></h2>
+  <div data-l="ru">
+    <p>Вход в BIOS: при включении жми <b>Del</b> или <b>F2</b>.</p>
+    <ul>
+      <li><b>XMP / EXPO / DOCP</b> — включи профиль памяти. Без него ОЗУ работает на заниженной частоте, а это минус 10–20% FPS в соревновательных играх.</li>
+      <li><b>Resizable BAR</b> (вместе с «Above 4G Decoding») — включи, если видеокарта RTX 30+ или Radeon RX 6000+.</li>
+      <li>Ничего больше не трогай, если не уверен. Сохранить и выйти: обычно <b>F10</b>.</li>
+    </ul>
+    <div class="note">Если после включения XMP компьютер не загружается — подожди 1–2 минуты (идёт тренировка памяти). Если не помогло, BIOS сам сбросит настройки после трёх неудачных попыток.</div>
+  </div>
+  <div data-l="en">
+    <p>Enter BIOS: press <b>Del</b> or <b>F2</b> at power-on.</p>
+    <ul>
+      <li><b>XMP / EXPO / DOCP</b>: enable the memory profile. Without it RAM runs at a lower speed, which costs 10-20% FPS in competitive games.</li>
+      <li><b>Resizable BAR</b> (together with "Above 4G Decoding"): enable it for RTX 30+ or Radeon RX 6000+.</li>
+      <li>Leave everything else alone unless you are sure. Save and exit: usually <b>F10</b>.</li>
+    </ul>
+    <div class="note">If the PC does not boot after enabling XMP, wait 1-2 minutes (memory training). If that fails, the BIOS resets itself after three failed attempts.</div>
+  </div>
+</section>
+
+<section id="gpu">
+  <h2><span data-l="ru">3. Панель видеокарты</span><span data-l="en">3. GPU control panel</span></h2>
+  <div data-l="ru">
+    <h3>NVIDIA (Панель управления NVIDIA)</h3>
+    <ul>
+      <li><span class="path">Регулировка размера и положения рабочего стола</span> → «Выполнить масштабирование на: ГП» — убирает лишнюю задержку монитора.</li>
+      <li><span class="path">Управление параметрами 3D</span> → «Размер кэша шейдеров» = 10 ГБ или больше — меньше фризов после обновлений игр.</li>
+      <li>Режим низкой задержки ставь «Вкл», но если в игре есть <b>NVIDIA Reflex</b> — Reflex важнее.</li>
+      <li>G-Sync: <span class="path">Настройка G-SYNC</span> → включить для полноэкранного режима.</li>
+    </ul>
+    <h3>AMD (AMD Software: Adrenalin)</h3>
+    <ul>
+      <li><span class="path">Игры → Графика</span>: <b>Radeon Anti-Lag</b> — вкл, <b>Radeon Chill</b> — выкл, <b>Enhanced Sync</b> — выкл.</li>
+      <li><span class="path">Дисплей</span>: <b>AMD FreeSync</b> — вкл.</li>
+      <li>Обновляй драйвер через саму программу: вкладка «Главная» → «Проверить обновления».</li>
+    </ul>
+    <h3>Intel Arc / встроенная графика</h3>
+    <ul><li>Драйверы — через Intel Driver &amp; Support Assistant (есть в каталоге программ приложения).</li></ul>
+  </div>
+  <div data-l="en">
+    <h3>NVIDIA (NVIDIA Control Panel)</h3>
+    <ul>
+      <li><span class="path">Adjust desktop size and position</span> → "Perform scaling on: GPU", removes extra monitor latency.</li>
+      <li><span class="path">Manage 3D settings</span> → "Shader Cache Size" = 10 GB or more: fewer stutters after game updates.</li>
+      <li>Set Low Latency Mode to "On", but if a game has <b>NVIDIA Reflex</b>, Reflex takes priority.</li>
+      <li>G-Sync: <span class="path">Set up G-SYNC</span> → enable for full screen mode.</li>
+    </ul>
+    <h3>AMD (AMD Software: Adrenalin)</h3>
+    <ul>
+      <li><span class="path">Gaming → Graphics</span>: <b>Radeon Anti-Lag</b> on, <b>Radeon Chill</b> off, <b>Enhanced Sync</b> off.</li>
+      <li><span class="path">Display</span>: <b>AMD FreeSync</b> on.</li>
+      <li>Update drivers from the app itself: Home → "Check for updates".</li>
+    </ul>
+    <h3>Intel Arc / integrated graphics</h3>
+    <ul><li>Drivers via Intel Driver &amp; Support Assistant (available in the app's program list).</li></ul>
+  </div>
+</section>
+
+<section id="games">
+  <h2><span data-l="ru">4. Настройки в играх</span><span data-l="en">4. In-game settings</span></h2>
+  <div data-l="ru">
+    <ul>
+      <li><b>Режим экрана: полноэкранный</b> (Fullscreen). Окно без рамки даёт чуть большую задержку.</li>
+      <li><b>NVIDIA Reflex: Вкл + Boost</b> или <b>AMD Anti-Lag 2</b>, если игра поддерживает (CS2, Valorant, Fortnite, Apex, Overwatch и др.).</li>
+      <li><b>Вертикальная синхронизация: выкл</b> в соревновательных играх.</li>
+      <li>Ограничение FPS: без G-Sync/FreeSync — не ограничивай или ставь с запасом (например, 2× частоты монитора). С G-Sync/FreeSync — на 3–5 кадров ниже частоты монитора.</li>
+      <li>Если упираешься в процессор (загрузка видеокарты ниже 90%), понижение графики почти не даст FPS — понижай то, что грузит процессор: дальность прорисовки, тени, количество объектов.</li>
+      <li>В Steam: <span class="path">Настройки → В игре</span> — отключи оверлей, если он не нужен.</li>
+    </ul>
+  </div>
+  <div data-l="en">
+    <ul>
+      <li><b>Display mode: Fullscreen.</b> Borderless window adds a bit of latency.</li>
+      <li><b>NVIDIA Reflex: On + Boost</b> or <b>AMD Anti-Lag 2</b> if the game supports it (CS2, Valorant, Fortnite, Apex, Overwatch and more).</li>
+      <li><b>V-Sync: off</b> in competitive games.</li>
+      <li>FPS cap: without G-Sync/FreeSync, leave uncapped or cap well above (for example 2x the refresh rate). With G-Sync/FreeSync, cap 3-5 FPS below the refresh rate.</li>
+      <li>If you are CPU-bound (GPU usage below 90%), lowering graphics barely helps. Lower what loads the CPU: view distance, shadows, object counts.</li>
+      <li>In Steam: <span class="path">Settings → In Game</span>, turn off the overlay if you do not need it.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="laptop">
+  <h2><span data-l="ru">5. Если у тебя ноутбук</span><span data-l="en">5. If you have a laptop</span></h2>
+  <div data-l="ru">
+    <ul>
+      <li>Играй <b>от сети</b> — от батареи производительность урезается в 2–3 раза.</li>
+      <li>В фирменной программе производителя (Armoury Crate, Legion Space, Omen Gaming Hub, MSI Center и т.п.) выбери режим «Производительность» / «Турбо».</li>
+      <li>Если есть переключатель <b>MUX / «Только дискретная графика»</b> — включи его для игр.</li>
+      <li><span class="path">Параметры → Система → Дисплей → Графика</span> → для игры выбери «Высокая производительность».</li>
+      <li>Подставка или поверхность без ткани — ноутбук меньше сбрасывает частоты от перегрева.</li>
+    </ul>
+  </div>
+  <div data-l="en">
+    <ul>
+      <li>Play <b>plugged in</b>: on battery performance drops 2-3 times.</li>
+      <li>In the manufacturer app (Armoury Crate, Legion Space, Omen Gaming Hub, MSI Center and so on) pick "Performance" / "Turbo".</li>
+      <li>If there is a <b>MUX switch / "dGPU only"</b> mode, use it for gaming.</li>
+      <li><span class="path">Settings → System → Display → Graphics</span> → set the game to "High performance".</li>
+      <li>Use a stand or a hard surface: the laptop throttles less from heat.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="care">
+  <h2><span data-l="ru">6. Обслуживание</span><span data-l="en">6. Upkeep</span></h2>
+  <div data-l="ru">
+    <ul>
+      <li>Раз в 1–2 месяца: обновления Windows и драйвер видеокарты.</li>
+      <li>Температуры смотри в HWiNFO: процессор под нагрузкой до ~90 °C, видеокарта до ~85 °C — норма. Выше — пора чистить от пыли.</li>
+      <li>Перед долгой игровой сессией можно нажать «Запустить обслуживание» в Пуске — Windows сделает свои дела заранее.</li>
+      <li>На системном диске держи хотя бы 15–20% свободного места.</li>
+    </ul>
+  </div>
+  <div data-l="en">
+    <ul>
+      <li>Every 1-2 months: Windows updates and the GPU driver.</li>
+      <li>Check temperatures in HWiNFO: CPU up to ~90 °C and GPU up to ~85 °C under load are normal. Higher means it is time to clean out dust.</li>
+      <li>Before a long gaming session you can click "Run maintenance" in Start so Windows does its chores in advance.</li>
+      <li>Keep at least 15-20% free space on the system drive.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="undo">
+  <h2><span data-l="ru">7. Если что-то пошло не так</span><span data-l="en">7. If something went wrong</span></h2>
+  <div data-l="ru">
+    <ul>
+      <li><b>Откатить всё:</b> приложение → Инструменты → «Откатить настройку» (точка восстановления «OptimizerPC»).</li>
+      <li><b>Нет звука в мониторе/телевизоре:</b> <span class="path">Диспетчер устройств → Звуковые устройства</span> → устройство NVIDIA/AMD High Definition Audio → «Включить».</li>
+      <li><b>Не видно другие ПК в домашней сети</b> — это из-за выключенного LLMNR. Обычно не мешает; если нужно — откатись.</li>
+      <li><b>Программа пишет, что не может работать в фоне</b> — <span class="path">Параметры → Приложения → Установленные приложения</span> → программа → «Дополнительные параметры» → разреши фоновую работу.</li>
+      <li><b>Хочешь вернуть службы как было</b> (пункт «Меньше процессов служб») — откатись к точке восстановления.</li>
+      <li>Проверить, что применилось: Инструменты → «Проверить результат».</li>
+    </ul>
+  </div>
+  <div data-l="en">
+    <ul>
+      <li><b>Undo everything:</b> app → Tools → "Undo setup" (restore point "OptimizerPC").</li>
+      <li><b>No sound from the monitor/TV:</b> <span class="path">Device Manager → Sound devices</span> → NVIDIA/AMD High Definition Audio → "Enable".</li>
+      <li><b>Other PCs on the home network are not visible:</b> caused by LLMNR being off. Rarely a problem; roll back if needed.</li>
+      <li><b>An app says it cannot run in the background:</b> <span class="path">Settings → Apps → Installed apps</span> → the app → "Advanced options" → allow background activity.</li>
+      <li><b>Want services back as before</b> ("Fewer service processes"): roll back to the restore point.</li>
+      <li>See what was applied: Tools → "Verify result".</li>
+    </ul>
+  </div>
+</section>
+</div>
+<script>
+  function setLang(l) {
+    document.body.classList.toggle('en', l === 'en');
+    document.documentElement.lang = l;
+    document.getElementById('bru').classList.toggle('on', l !== 'en');
+    document.getElementById('ben').classList.toggle('on', l === 'en');
+    try { localStorage.setItem('optpc-lang', l); } catch (e) {}
+  }
+  var saved = null;
+  try { saved = localStorage.getItem('optpc-lang'); } catch (e) {}
+  var nav = (navigator.language || 'en').toLowerCase();
+  setLang(saved || (/^(ru|uk|be|kk)/.test(nav) ? 'ru' : 'en'));
+  document.getElementById('bru').onclick = function () { setLang('ru'); };
+  document.getElementById('ben').onclick = function () { setLang('en'); };
+</script>
+</body>
+</html>
