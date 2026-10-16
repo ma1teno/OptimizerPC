@@ -468,7 +468,7 @@ Add-Opt CreateRestorePoint system $true 'Точка восстановления
             $script:Abort = $true
         }
     }
-} -Test { [bool](Get-ComputerRestorePoint | Where-Object Description -eq 'OptimizerPC') }
+} -Test { [bool](Get-ComputerRestorePoint -ErrorAction Ignore | Where-Object Description -eq 'OptimizerPC') }
 
 Add-Opt DisableFastStartup system $true 'Выключить «Быстрый запуск»' 'Turn off Fast Startup' `
     'Компьютер полноценно выключается — меньше проблем с драйверами и обновлениями.' `

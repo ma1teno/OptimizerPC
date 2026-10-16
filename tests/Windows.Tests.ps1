@@ -76,7 +76,10 @@ Check 'no errors writing real registry' ($Error.Count -eq 0)
 if ($Error.Count) { $Error | Select-Object -First 5 | ForEach-Object { [Console]::WriteLine("  err: $_") } }
 $v = Get-ItemProperty -LiteralPath "$base\A\B"
 Check 'dword via provider' ($v.D -eq 1)
-Check 'big dword is 0xFFFFFFFF' ($v.Big -eq -1)
+# Get-ItemProperty и .NET отдают DWORD 0xFFFFFFFF по-разному; что лежит в реестре на самом деле — смотрим через reg.exe
+[Console]::WriteLine("note: 0xFFFFFFFF reads as provider=$($v.Big) [$($v.Big.GetType().Name)], .NET=$(Get-RegValue "$base\A\B" 'Big')")
+Check 'big dword stored as 0xFFFFFFFF' ((reg.exe query 'HKCU\Software\OptimizerPC-CI\A\B' /v Big | Out-String) -match 'REG_DWORD\s+0xffffffff')
+Check 'big dword reads back as Int32 -1 via .NET' ((Get-RegValue "$base\A\B" 'Big') -eq -1)
 Check 'qword' ($v.Q -eq 5)
 Check 'multistring' (($v.M -join ',') -eq 'a,b')
 Check 'binary' (($v.Bin -join ',') -eq '1,2')
