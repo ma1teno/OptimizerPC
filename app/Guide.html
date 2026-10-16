@@ -138,7 +138,7 @@
   <h2><span data-l="ru">4. Настройки в играх</span><span data-l="en">4. In-game settings</span></h2>
   <div data-l="ru">
     <ul>
-      <li><b>Режим экрана: полноэкранный</b> (Fullscreen). Окно без рамки даёт чуть большую задержку.</li>
+      <li><b>Режим экрана: полноэкранный</b> (Fullscreen). В DirectX 11/12 с включённой «Оптимизацией оконных игр» (её включает приложение) окно без рамки почти не отличается — выбирай его, если часто переключаешься между окнами. В старых играх и на OpenGL полноэкранный режим всё ещё быстрее.</li>
       <li><b>NVIDIA Reflex: Вкл + Boost</b> или <b>AMD Anti-Lag 2</b>, если игра поддерживает (CS2, Valorant, Fortnite, Apex, Overwatch и др.).</li>
       <li><b>Вертикальная синхронизация: выкл</b> в соревновательных играх.</li>
       <li>Ограничение FPS: без G-Sync/FreeSync — не ограничивай или ставь с запасом (например, 2× частоты монитора). С G-Sync/FreeSync — на 3–5 кадров ниже частоты монитора.</li>
@@ -148,7 +148,7 @@
   </div>
   <div data-l="en">
     <ul>
-      <li><b>Display mode: Fullscreen.</b> Borderless window adds a bit of latency.</li>
+      <li><b>Display mode: Fullscreen.</b> In DirectX 11/12 with "Optimizations for windowed games" on (the app turns it on), borderless is almost the same, so pick it if you alt-tab a lot. In older games and OpenGL, fullscreen is still faster.</li>
       <li><b>NVIDIA Reflex: On + Boost</b> or <b>AMD Anti-Lag 2</b> if the game supports it (CS2, Valorant, Fortnite, Apex, Overwatch and more).</li>
       <li><b>V-Sync: off</b> in competitive games.</li>
       <li>FPS cap: without G-Sync/FreeSync, leave uncapped or cap well above (for example 2x the refresh rate). With G-Sync/FreeSync, cap 3-5 FPS below the refresh rate.</li>
@@ -187,7 +187,8 @@
       <li>Раз в 1–2 месяца: обновления Windows и драйвер видеокарты.</li>
       <li>Температуры смотри в HWiNFO: процессор под нагрузкой до ~90 °C, видеокарта до ~85 °C — норма. Выше — пора чистить от пыли.</li>
       <li>Перед долгой игровой сессией можно нажать «Запустить обслуживание» в Пуске — Windows сделает свои дела заранее.</li>
-      <li>На системном диске держи хотя бы 15–20% свободного места.</li>
+      <li>На системном диске держи хотя бы 15–20% свободного места. Освободить: Инструменты → «Очистка диска».</li>
+      <li>Раз в месяц: Инструменты → «Обновить программы» и «Диагностика ПК» (проверит, не сбросилась ли частота монитора или XMP после обновления BIOS).</li>
     </ul>
   </div>
   <div data-l="en">
@@ -195,7 +196,8 @@
       <li>Every 1-2 months: Windows updates and the GPU driver.</li>
       <li>Check temperatures in HWiNFO: CPU up to ~90 °C and GPU up to ~85 °C under load are normal. Higher means it is time to clean out dust.</li>
       <li>Before a long gaming session you can click "Run maintenance" in Start so Windows does its chores in advance.</li>
-      <li>Keep at least 15-20% free space on the system drive.</li>
+      <li>Keep at least 15-20% free space on the system drive. To free some: Tools → "Disk cleanup".</li>
+      <li>Once a month: Tools → "Update programs" and "PC diagnostics" (checks that the refresh rate or XMP did not reset after a BIOS update).</li>
     </ul>
   </div>
 </section>
@@ -204,21 +206,21 @@
   <h2><span data-l="ru">7. Если что-то пошло не так</span><span data-l="en">7. If something went wrong</span></h2>
   <div data-l="ru">
     <ul>
-      <li><b>Откатить всё:</b> приложение → Инструменты → «Откатить настройку» (точка восстановления «OptimizerPC»).</li>
+      <li><b>Откатить отдельный пункт или всё:</b> приложение → Инструменты → «Откатить настройку». Там же — возврат всей Windows к точке восстановления «OptimizerPC».</li>
       <li><b>Нет звука в мониторе/телевизоре:</b> <span class="path">Диспетчер устройств → Звуковые устройства</span> → устройство NVIDIA/AMD High Definition Audio → «Включить».</li>
       <li><b>Не видно другие ПК в домашней сети</b> — это из-за выключенного LLMNR. Обычно не мешает; если нужно — откатись.</li>
       <li><b>Программа пишет, что не может работать в фоне</b> — <span class="path">Параметры → Приложения → Установленные приложения</span> → программа → «Дополнительные параметры» → разреши фоновую работу.</li>
-      <li><b>Хочешь вернуть службы как было</b> (пункт «Меньше процессов служб») — откатись к точке восстановления.</li>
+      <li><b>После обновления драйвера NVIDIA</b> снова запусти настройку с пунктом «MSI-режим» — драйвер обычно его сбрасывает.</li>
       <li>Проверить, что применилось: Инструменты → «Проверить результат».</li>
     </ul>
   </div>
   <div data-l="en">
     <ul>
-      <li><b>Undo everything:</b> app → Tools → "Undo setup" (restore point "OptimizerPC").</li>
+      <li><b>Undo one item or everything:</b> app → Tools → "Undo setup". The same window can roll all of Windows back to the "OptimizerPC" restore point.</li>
       <li><b>No sound from the monitor/TV:</b> <span class="path">Device Manager → Sound devices</span> → NVIDIA/AMD High Definition Audio → "Enable".</li>
       <li><b>Other PCs on the home network are not visible:</b> caused by LLMNR being off. Rarely a problem; roll back if needed.</li>
       <li><b>An app says it cannot run in the background:</b> <span class="path">Settings → Apps → Installed apps</span> → the app → "Advanced options" → allow background activity.</li>
-      <li><b>Want services back as before</b> ("Fewer service processes"): roll back to the restore point.</li>
+      <li><b>After an NVIDIA driver update</b> run setup again with "MSI mode" on: the driver usually resets it.</li>
       <li>See what was applied: Tools → "Verify result".</li>
     </ul>
   </div>
