@@ -51,8 +51,8 @@ Add-Opt DisableUsbPowerSaving games $true 'USB-устройства не зас�
 Add-Opt DiskNeverSleep games $true 'Диски не засыпают' 'Disks never sleep' `
     'Против фризов при подгрузке игры. На ноутбуке — только от сети.' 'Prevents stutter when a game loads data. On laptops only while plugged in.'
 Add-Opt GpuMsiMode games $true 'MSI-режим для видеокарты' 'MSI mode for the GPU' `
-    'Режим прерываний с меньшими скачками задержки. У многих карт NVIDIA он выключен по умолчанию.' `
-    'Interrupt mode with fewer latency spikes. Off by default on many NVIDIA cards.' -Requires nvidia
+    'Режим прерываний с меньшими скачками задержки. Обновление драйвера NVIDIA обычно его сбрасывает — тогда запусти настройку снова.' `
+    'Interrupt mode with fewer latency spikes. NVIDIA driver updates usually reset it, so run setup again after one.' -Requires nvidia
 Add-Opt UltimatePowerPlan games $false 'Схема «Максимальная производительность»' 'Ultimate Performance power plan' `
     'Прирост обычно нулевой, процессор греется сильнее. Не для ноутбуков от батареи.' `
     'Usually no FPS gain, CPU runs hotter. Not for laptops on battery.' -Optional
@@ -60,8 +60,8 @@ Add-Opt DisableMemoryIntegrity games $false 'Выключить «Целостн
     'До ~5% FPS, когда упираешься в процессор, но система защищена хуже.' `
     'Up to ~5% FPS when CPU-bound, but the system is less protected.' -Optional
 Add-Opt ReduceSvchostRam games $false 'Меньше процессов служб' 'Fewer service processes' `
-    'Службы объединяются в меньше процессов — экономия ОЗУ. Полезно при 8–16 ГБ.' `
-    'Services share fewer processes, saving RAM. Useful with 8-16 GB.' -Optional
+    'Службы объединяются в меньше процессов — экономия ОЗУ. Штатная настройка Windows. Полезно при 8–16 ГБ.' `
+    'Services share fewer processes, saving RAM. A built-in Windows setting. Useful with 8-16 GB.' -Optional
 Add-Opt DefenderGameExclusions games $false 'Исключения Defender для игр' 'Defender exclusions for games' `
     'Defender не проверяет папки с играми и кэш шейдеров: быстрее обновления и загрузка. Чуть меньше защиты.' `
     'Defender skips game folders and shader caches: faster updates and loading. Slightly less protection.' -Optional
@@ -147,10 +147,10 @@ $ProgramGroups = @(
     [pscustomobject]@{ Key = 'libs';      Ru = 'Библиотеки для игр'; En = 'Game libraries' }
 )
 
-function Add-Prog([string]$Name, [string]$Id, [string]$Group, [string]$DescRu, [string]$DescEn) {
+function Add-Prog([string]$Name, [string]$Id, [string]$Group, [string]$DescRu, [string]$DescEn, [string]$En = '') {
     [void]$Options.Add([pscustomobject]@{
         Kind = 'Program'; Name = $Name; Id = $Id; Group = $Group; Cat = 'programs'; Default = $false; Laptop = $null
-        Ru = $Name; En = $Name; DescRu = $DescRu; DescEn = $DescEn; Optional = $false; Requires = ''
+        Ru = $Name; En = $(if ($En) { $En } else { $Name }); DescRu = $DescRu; DescEn = $DescEn; Optional = $false; Requires = ''
     })
 }
 
@@ -170,7 +170,7 @@ Add-Prog 'Google Chrome'    'Google.Chrome'                browsers 'Брауз�
 Add-Prog 'Mozilla Firefox'  'Mozilla.Firefox'              browsers 'Браузер' 'Browser'
 Add-Prog 'Brave'            'Brave.Brave'                  browsers 'Браузер со встроенной блокировкой рекламы' 'Browser with a built-in ad blocker'
 Add-Prog 'Opera GX'         'Opera.OperaGX'                browsers 'Игровой браузер с лимитами ОЗУ и ЦП' 'Gaming browser with RAM/CPU limits'
-Add-Prog 'Яндекс Браузер'   'Yandex.Browser'               browsers 'Браузер' 'Browser'
+Add-Prog 'Яндекс Браузер'   'Yandex.Browser'               browsers 'Браузер' 'Browser' -En 'Yandex Browser'
 
 Add-Prog '7-Zip'            '7zip.7zip'                    tools 'Архиватор' 'Archiver'
 Add-Prog 'VLC'              'VideoLAN.VLC'                 tools 'Видеоплеер' 'Video player'
@@ -194,7 +194,7 @@ Add-Prog 'Intel Driver Assistant' 'Intel.IntelDriverAndSupportAssistant' monitor
 Add-Prog 'Visual C++ x64'   'Microsoft.VCRedist.2015+.x64' libs 'Нужен многим играм и программам' 'Needed by many games and apps'
 Add-Prog 'Visual C++ x86'   'Microsoft.VCRedist.2015+.x86' libs 'Тоже нужен — для 32-битных игр' 'Also needed, for 32-bit games'
 Add-Prog 'DirectX (старые игры)' 'Microsoft.DirectX'       libs 'Библиотеки DirectX 9–11 для старых игр' 'DirectX 9-11 libraries for older games'
-Add-Prog '.NET Desktop Runtime 8' 'Microsoft.DotNet.DesktopRuntime.8' libs 'Нужен некоторым программам и модам' 'Needed by some apps and mods'
+Add-Prog '.NET Desktop Runtime 10' 'Microsoft.DotNet.DesktopRuntime.10' libs 'Нужен некоторым программам и модам' 'Needed by some apps and mods'
 
 # Название и описание на текущем языке
 function Get-OptTitle($o) { if ($global:OptLang -eq 'en') { $o.En } else { $o.Ru } }

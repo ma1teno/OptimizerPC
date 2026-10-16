@@ -337,7 +337,7 @@ function Get-PlanText {
     $lines = New-Object System.Collections.ArrayList
     $progOn = @($Options | Where-Object { $_.Kind -eq 'Program' -and $state[$_.Name] })
     [void]$lines.Add(((T 'ПРОГРАММЫ — будут установлены ({0}):' 'PROGRAMS - will be installed ({0}):') -f $progOn.Count))
-    if ($progOn) { foreach ($p in $progOn) { [void]$lines.Add("   ✔ $($p.Ru)") } } else { [void]$lines.Add('   ' + (T '— ничего' '- none')) }
+    if ($progOn) { foreach ($p in $progOn) { [void]$lines.Add("   ✔ $(Get-OptTitle $p)") } } else { [void]$lines.Add('   ' + (T '— ничего' '- none')) }
     [void]$lines.Add('')
     foreach ($c in $Categories | Where-Object Key -ne 'programs') {
         $on = @($Options | Where-Object { $_.Cat -eq $c.Key -and $state[$_.Name] -and -not $problem[$_.Name] })

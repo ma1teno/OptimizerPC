@@ -74,10 +74,10 @@ $checks = @{
     DisableDeviceEncryption = { (Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\BitLocker' 'PreventDeviceEncryption') -eq 1 }
     DisableGpuHDAudio       = { -not (Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -match '^HDAUDIO\\.*VEN_(10DE|1002)' -and $_.Status -eq 'OK' }) }
     NicPowerSaving          = {
-        $p = Get-NetAdapter -Physical | Where-Object MediaType -eq '802.3' | ForEach-Object { Get-NetAdapterAdvancedProperty -Name $_.Name -AllProperties } | Where-Object RegistryKeyword -in '*EEE', 'EEE', 'EnableGreenEthernet'
+        $p = Get-WiredAdapters | ForEach-Object { Get-NetAdapterAdvancedProperty -Name $_.Name -AllProperties } | Where-Object RegistryKeyword -in '*EEE', 'EEE', 'EnableGreenEthernet'
         -not ($p | Where-Object { "$($_.RegistryValue)" -ne '0' }) }
     NicNoInterruptModeration = {
-        $p = Get-NetAdapter -Physical | Where-Object MediaType -eq '802.3' | ForEach-Object { Get-NetAdapterAdvancedProperty -Name $_.Name -AllProperties } | Where-Object RegistryKeyword -eq '*InterruptModeration'
+        $p = Get-WiredAdapters | ForEach-Object { Get-NetAdapterAdvancedProperty -Name $_.Name -AllProperties } | Where-Object RegistryKeyword -eq '*InterruptModeration'
         $p -and -not ($p | Where-Object { "$($_.RegistryValue)" -ne '0' }) }
     GpuMsiMode              = {
         $g = Get-PnpDevice -PresentOnly | Where-Object { $_.Class -eq 'Display' -and $_.InstanceId -match 'VEN_10DE' } | Select-Object -First 1
@@ -86,7 +86,7 @@ $checks = @{
     MaintenanceShortcut     = { [bool](Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs" -Filter '*.lnk' | Where-Object { $_.BaseName -in 'Запустить обслуживание', 'Run maintenance' }) }
     DefenderGameExclusions  = { [bool]((Get-MpPreference).ExclusionPath) }
     AtlasTweaks             = { (Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl' 'Win32PrioritySeparation') -eq 38 -and (Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile' 'SystemResponsiveness') -eq 10 }
-    ReduceSvchostRam        = { (Reg 'HKLM:\SYSTEM\CurrentControlSet\Services\Dnscache' 'SvcHostSplitDisable') -eq 1 }
+    ReduceSvchostRam        = { (Reg 'HKLM:\SYSTEM\CurrentControlSet\Control' 'SvcHostSplitThresholdInKB') -ge ((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1KB) }
     GuidesToDesktop         = { [bool](Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter '*.html' | Where-Object { $_.Name -in 'Гайд по настройке ПК.html', 'PC tuning guide.html' }) }
     MeteredConnection       = { [bool](Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\DusmSvc\Profiles' -Recurse | Where-Object { (Get-ItemProperty -LiteralPath $_.PSPath).UserCost -eq 2 }) }
 }

@@ -16,6 +16,13 @@ function T([string]$ru, [string]$en) {
 }
 
 # --- Железо и система ---
+# Проводные сетевые карты. У Wi-Fi MediaType тоже '802.3' — отличает их только PhysicalMediaType.
+function Get-WiredAdapters {
+    @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object {
+        $_.MediaType -eq '802.3' -and $_.PhysicalMediaType -notmatch '802\.11|Wireless|Bluetooth|WiMax|WWAN'
+    })
+}
+
 function Get-HwInfo {
     $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue |
               Where-Object { $_.PNPDeviceID -match 'VEN_(10DE|1002|8086)' })
@@ -41,7 +48,7 @@ function Get-HwInfo {
     $isLaptop = [bool]($chassis | Where-Object { $mobileChassis -contains $_ })
     if (-not $isLaptop -and $battery -and -not ($chassis | Where-Object { $desktopChassis -contains $_ })) { $isLaptop = $true }
 
-    $eth = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.MediaType -eq '802.3' })
+    $eth = Get-WiredAdapters
     $gpuAudio = [bool](Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -match '^HDAUDIO\\.*VEN_(10DE|1002)' })
     $ram = 0
     try { $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB) } catch { $null = $_ }

@@ -80,10 +80,27 @@ $failed = @()
 if ($S.CreateRestorePoint) {
     Step (T 'Точка восстановления' 'Restore point')
     Enable-ComputerRestore -Drive "$env:SystemDrive\"
-    Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore' 'SystemRestorePointCreationFrequency' 0
+    # Windows создаёт не больше одной точки в сутки — снимаем ограничение на время создания и возвращаем как было
+    $srKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
+    $srOld = (Get-ItemProperty -Path $srKey -Name 'SystemRestorePointCreationFrequency' -ErrorAction Ignore).SystemRestorePointCreationFrequency
+    $lastSeq = [int](Get-ComputerRestorePoint | Measure-Object SequenceNumber -Maximum).Maximum
+    Set-Reg $srKey 'SystemRestorePointCreationFrequency' 0
     Checkpoint-Computer -Description 'OptimizerPC' -RestorePointType MODIFY_SETTINGS
-    if (Get-ComputerRestorePoint | Where-Object Description -eq 'OptimizerPC') { Ok (T 'Создана: «OptimizerPC»' 'Created: "OptimizerPC"') }
-    else { Warn (T 'Не удалось создать точку восстановления' 'Could not create a restore point') }
+    if ($null -eq $srOld) { Remove-ItemProperty -Path $srKey -Name 'SystemRestorePointCreationFrequency' -ErrorAction Ignore }
+    else { Set-Reg $srKey 'SystemRestorePointCreationFrequency' $srOld }
+    # Проверяем именно новую точку: старая «OptimizerPC» от прошлого запуска не считается
+    if (Get-ComputerRestorePoint | Where-Object { $_.SequenceNumber -gt $lastSeq -and $_.Description -eq 'OptimizerPC' }) {
+        Ok (T 'Создана: «OptimizerPC»' 'Created: "OptimizerPC"')
+    } else {
+        Warn (T 'Не удалось создать точку восстановления — откатить изменения через неё будет нельзя.' 'Could not create a restore point, changes cannot be undone through it.')
+        $r = Read-Host ("   " + (T 'Продолжить без точки восстановления? (Y/N)' 'Continue without a restore point? (Y/N)'))
+        if ($r -notmatch '^[YyДд]') {
+            Warn (T 'Настройка отменена, ничего не изменено.' 'Setup cancelled, nothing was changed.')
+            Stop-Transcript | Out-Null
+            Read-Host (T 'Нажми Enter, чтобы закрыть' 'Press Enter to close')
+            exit 1
+        }
+    }
 }
 
 # ==================================================================
@@ -337,8 +354,9 @@ if ($S.RemoveOneDrive) {
     } else {
         Stop-Process -Name OneDrive -Force
         Start-Sleep -Seconds 2
-        foreach ($s in "$env:SystemRoot\System32\OneDriveSetup.exe", "$env:SystemRoot\SysWOW64\OneDriveSetup.exe") {
-            if (Test-Path $s) { Start-Process -FilePath $s -ArgumentList '/uninstall' -Wait }
+        # Не $s: имена переменных в PowerShell не различают регистр, $s затёр бы $S с выбором пунктов
+        foreach ($odSetup in "$env:SystemRoot\System32\OneDriveSetup.exe", "$env:SystemRoot\SysWOW64\OneDriveSetup.exe") {
+            if (Test-Path $odSetup) { Start-Process -FilePath $odSetup -ArgumentList '/uninstall' -Wait }
         }
         if (Get-Command winget) { winget uninstall --id Microsoft.OneDrive -e --silent --accept-source-agreements --disable-interactivity | Out-Null }
         Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OneDrive' 'DisableFileSyncNGSC' 1
@@ -394,13 +412,11 @@ if ($S.AtlasTweaks) {
 # ==================================================================
 if ($S.ReduceSvchostRam) {
     Step (T 'Меньше процессов служб' 'Fewer service processes')
-    $n = 0
-    Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' | Where-Object { $_.PSChildName -notmatch 'Xbl|Xbox' } | ForEach-Object {
-        if ($null -ne (Get-ItemProperty -LiteralPath $_.PSPath).Start) {
-            Set-ItemProperty -LiteralPath $_.PSPath -Name 'SvcHostSplitDisable' -Type DWord -Value 1 -Force; $n++
-        }
-    }
-    Ok ((T 'Применено к службам: {0} (после перезагрузки)' 'Applied to {0} services (after restart)') -f $n)
+    # Штатная настройка Windows: службы объединяются в общие процессы, если ОЗУ меньше порога (в КБ).
+    # Порог чуть больше объёма ОЗУ — объединять всегда. Одно значение, легко вернуть.
+    $kb = [long][math]::Ceiling((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1KB) + 1024
+    Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control' 'SvcHostSplitThresholdInKB' $kb
+    Ok (T 'Включено (после перезагрузки)' 'Enabled (after restart)')
 }
 
 # ==================================================================
@@ -458,6 +474,12 @@ function Test-Installed($namePattern) {
 
 $script:NvidiaHandled = $false
 
+# Файл подписан и подпись действительна, издатель — указанная организация
+function Test-Publisher([string]$file, [string]$org) {
+    $sig = Get-AuthenticodeSignature -FilePath $file
+    return ($sig.Status -eq 'Valid' -and $sig.SignerCertificate.Subject -match ('(^|,\s*)O="?' + [regex]::Escape($org)))
+}
+
 function Install-NvidiaDriver {
     $pnp = Get-PnpDevice -PresentOnly -Class Display | Where-Object { $_.InstanceId -match 'VEN_10DE&DEV_[0-9A-Fa-f]{4}' } | Select-Object -First 1
     if (-not $pnp) { Warn (T 'Видеокарта NVIDIA не найдена' 'NVIDIA graphics card not found'); return $true }
@@ -486,13 +508,21 @@ function Install-NvidiaDriver {
         if ($cur -and $cur -match '^\d+\.\d+\.\d+\.\d+$' -and $name -notmatch 'Microsoft Basic|Базовый') {
             $d = ($cur -replace '\.', ''); $d = $d.Substring($d.Length - 5)
             $curVer = [version]("{0}.{1}" -f $d.Substring(0, 3).TrimStart('0'), $d.Substring(3))
-            if ($curVer -ge $latest) { Ok ((T 'Драйвер NVIDIA уже последний ({0})' 'NVIDIA driver is already the latest ({0})') -f $curVer); return $true }
+            if ($curVer -ge $latest) {
+                Ok ((T 'Драйвер NVIDIA уже последний ({0})' 'NVIDIA driver is already the latest ({0})') -f $curVer)
+                $script:NvidiaHandled = $true   # иначе Центр обновления может поставить поверх более старый
+                return $true
+            }
             Write-Host ((T '   Установлен {0}, доступен {1}' '   Installed {0}, available {1}') -f $curVer, $latest)
         }
 
         $file = Join-Path $env:TEMP "nvidia-$($info.Version).exe"
         Write-Host ((T '   Скачиваю драйвер NVIDIA {0} (~700 МБ, это займёт время)...' '   Downloading NVIDIA driver {0} (~700 MB, this takes a while)...') -f $info.Version)
         Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing -ErrorAction Stop
+        if (-not (Test-Publisher $file 'NVIDIA Corporation')) {
+            Remove-Item $file -Force
+            throw (T 'у скачанного файла нет действительной подписи NVIDIA — он удалён' 'the downloaded file has no valid NVIDIA signature, it was deleted')
+        }
         Write-Host (T '   Устанавливаю (экран может мигнуть — это нормально)...' '   Installing (the screen may flicker, that is normal)...')
         $p = Start-Process -FilePath $file -ArgumentList '-passive', '-noreboot', '-noeula', 'Display.Driver' -Wait -PassThru
         Remove-Item $file -Force
@@ -554,6 +584,11 @@ function Install-AmneziaGitHub {
         if (-not $asset) { throw 'no installer' }
         $file = Join-Path $env:TEMP $asset.name
         Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $file -UseBasicParsing -ErrorAction Stop
+        # GitHub отдаёт SHA-256 файла релиза — сверяем; подпись, если есть, должна быть действительной
+        if ([string]$asset.digest -match '^sha256:([0-9a-fA-F]{64})$' -and (Get-FileHash $file -Algorithm SHA256).Hash -ne $Matches[1]) {
+            Remove-Item $file -Force; throw 'hash mismatch'
+        }
+        if ((Get-AuthenticodeSignature -FilePath $file).Status -notin 'Valid', 'NotSigned') { Remove-Item $file -Force; throw 'bad signature' }
         Write-Host (T '   Откроется установщик AmneziaVPN — пройди его (Далее -> Установить).' '   The AmneziaVPN installer will open, click through it (Next -> Install).') -ForegroundColor Yellow
         Start-Process -FilePath $file -Wait
         return (Test-Installed '*Amnezia*')
@@ -714,7 +749,7 @@ if ($S.GpuMsiMode) {
 # ==================================================================
 if ($S.NicNoInterruptModeration) {
     Step 'Interrupt Moderation'
-    foreach ($a in Get-NetAdapter -Physical | Where-Object { $_.MediaType -eq '802.3' }) {
+    foreach ($a in Get-WiredAdapters) {
         $im = Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties | Where-Object { $_.RegistryKeyword -eq '*InterruptModeration' }
         if ($im) {
             Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword '*InterruptModeration' -RegistryValue 0 -NoRestart
@@ -728,7 +763,7 @@ if ($S.NicNoInterruptModeration) {
 if ($S.NicPowerSaving) {
     Step (T 'Сетевая карта' 'Network adapter')
     $keys = '*EEE', 'EEE', 'AdvancedEEE', 'EnableGreenEthernet', 'GigaLite', 'PowerSavingMode', 'EnablePME', '*SelectiveSuspend'
-    foreach ($a in Get-NetAdapter -Physical | Where-Object { $_.MediaType -eq '802.3' }) {
+    foreach ($a in Get-WiredAdapters) {
         $props = @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties | Where-Object { $keys -contains $_.RegistryKeyword })
         foreach ($pr in $props) {
             Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $pr.RegistryKeyword -RegistryValue 0 -NoRestart
@@ -748,7 +783,7 @@ if ($S.MeteredConnection) {
         Start-Sleep -Seconds 1
     }
     $meteredOk = $false
-    foreach ($a in Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.MediaType -eq '802.3' }) {
+    foreach ($a in Get-WiredAdapters | Where-Object { $_.Status -eq 'Up' }) {
         $parent = "HKLM:\SOFTWARE\Microsoft\DusmSvc\Profiles\$($a.InterfaceGuid)"
         if (-not (Test-Path -LiteralPath $parent)) { New-Item -Path $parent -Force | Out-Null }
         $path = "$parent\*"
