@@ -10,11 +10,7 @@ param([string]$Lang = '', [string]$Dest = '')
 if ($Lang) { $global:OptLang = $Lang }
 . (Join-Path $PSScriptRoot 'Common.ps1')
 
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin) {
-    Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Lang $global:OptLang -Dest `"$Dest`""
-    exit
-}
+if (-not (Test-IsAdmin)) { Restart-Elevated $PSCommandPath $PSBoundParameters; exit }
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference    = 'SilentlyContinue'
 $Host.UI.RawUI.WindowTitle = (T 'Оптимизация ПК — резервная копия' 'PC Optimizer - backup')
@@ -23,7 +19,7 @@ function Step($t) { Write-Host "`n>> $t" -ForegroundColor Cyan }
 function Ok($t)   { Write-Host "   [OK] $t" -ForegroundColor Green }
 function Warn($t) { Write-Host "   [!] $t" -ForegroundColor Yellow }
 
-if (-not $Dest -or -not (Test-Path -LiteralPath $Dest)) { $Dest = [Environment]::GetFolderPath('Desktop') }
+if (-not $Dest -or -not (Test-Path -LiteralPath $Dest)) { $Dest = Get-UserDesktop }
 $dest = Join-Path $Dest ((T 'Резервная копия ' 'Backup ') + (Get-Date -Format 'yyyy-MM-dd HH-mm'))
 New-Item -ItemType Directory -Path $dest -Force | Out-Null
 Write-Host ((T "Резервная копия сохраняется в:`n{0}" "Backup is saved to:`n{0}") -f $dest) -ForegroundColor Green
@@ -50,8 +46,7 @@ if ($exported.Count) {
 
 # ------------------------------------------------------------------
 Step (T 'Настройки игр Steam' 'Steam game settings')
-$steam = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam').InstallPath
-if (-not $steam) { $steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam').SteamPath -replace '/', '\' }
+$steam = Get-SteamPath
 $gameDir = Join-Path $dest (T 'Игры' 'Games')
 if ($steam -and (Test-Path $steam)) {
     $copied = 0
@@ -67,12 +62,7 @@ if ($steam -and (Test-Path $steam)) {
     }
     if ($copied) { Ok ((T 'Steam userdata: папок игр {0}' 'Steam userdata: {0} game folders') -f $copied) }
 
-    $libs = @(Join-Path $steam 'steamapps')
-    $vdf = Join-Path $steam 'steamapps\libraryfolders.vdf'
-    if (Test-Path $vdf) {
-        Select-String -Path $vdf -Pattern '"path"\s+"(.+)"' | ForEach-Object { $libs += (Join-Path ($_.Matches[0].Groups[1].Value -replace '\\\\', '\') 'steamapps') }
-    }
-    foreach ($lib in ($libs | Select-Object -Unique)) {
+    foreach ($lib in Get-SteamLibraries) {
         foreach ($g in @(
             @{ Name = 'CS2';    Path = 'common\Counter-Strike Global Offensive\game\csgo\cfg' },
             @{ Name = 'Dota 2'; Path = 'common\dota 2 beta\game\dota\cfg' })) {
@@ -92,7 +82,7 @@ if ($steam -and (Test-Path $steam)) {
 Step (T 'Список установленных программ' 'List of installed programs')
 $keys = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
         'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
-        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+        "Registry::HKEY_USERS\$((Get-SessionUser).Sid)\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
 $apps = Get-ItemProperty $keys | Where-Object { $_.DisplayName -and -not $_.SystemComponent -and $_.DisplayName -notmatch '^(Microsoft Visual C\+\+|Update for|Security Update)' } |
         Sort-Object DisplayName -Unique | ForEach-Object { "{0}   {1}" -f $_.DisplayName, $_.DisplayVersion }
 Set-Content -Path (Join-Path $dest (T 'Установленные программы.txt' 'Installed programs.txt')) -Value $apps -Encoding UTF8
