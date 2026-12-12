@@ -80,6 +80,7 @@ try {
     $finalAsset = $asset.Clone()
     $finalAsset.browser_download_url = $asset.browser_download_url.Replace('v2.0.1','v2.0.0')
     $final = @{tag_name='v2.0.0';assets=@($finalAsset)}
+    Check 'stable 1.3 can discover the 2.0 release' ((Get-ReleaseAsset $final '1.3.0').Tag -eq 'v2.0.0')
     Check 'RC can upgrade to its own final version' ((Get-ReleaseAsset $final '2.0.0-rc.1').Tag -eq 'v2.0.0')
     Check 'same final release is not offered again' ($null -eq (Get-ReleaseAsset $final '2.0.0'))
     Check 'RC cannot downgrade to earlier stable' ($null -eq (Get-ReleaseAsset $final '2.1.0-rc.1'))

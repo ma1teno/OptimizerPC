@@ -1,17 +1,18 @@
-# OptimizerPC 2.0.0-rc.1
+# OptimizerPC 2.0.0
 
-**Предварительный выпуск [2.0.0-rc.1](https://github.com/ma1teno/OptimizerPC/releases/tag/v2.0.0-rc.1) для тестирования на Windows 11.** Для повседневного использования доступна [стабильная 1.3.0](https://github.com/ma1teno/OptimizerPC/releases/tag/v1.3.0). Не запускай версии 1.3 и 2.0 параллельно. У них общий каталог настроек и журнал. После настройки в 2.0 используй её для отката.
+Настройка Windows 11 для игр. Приложение показывает состояние ПК, помогает выбрать изменения и сравнить плавность до и после. Интерфейс на русском и английском. Отдельных игровых профилей нет.
 
-## Как проверить RC1
+[Скачать EXE](https://github.com/ma1teno/OptimizerPC/releases/download/v2.0.0/OptimizerPC.exe) · [Скачать ZIP](https://github.com/ma1teno/OptimizerPC/releases/download/v2.0.0/OptimizerPC.zip) · [Контрольные суммы](https://github.com/ma1teno/OptimizerPC/releases/download/v2.0.0/SHA256SUMS.txt) · [English](#english)
 
-Для проверки подойдёт уже используемая Windows 11 или система после переустановки. Перед изменениями сделай резервную копию важных данных. По возможности используй тестовый ПК или виртуальную машину со снимком.
+## Если переустанавливаешь Windows
 
-1. Запиши исходное значение одной обратимой настройки, например игрового режима Windows. Нажми **Снять всё**, выбери эту настройку и точку восстановления. Сверь список перед подтверждением. Не добавляй установку программ или удаление приложений для этой проверки.
-2. Проверь результат в параметрах Windows, перезагрузись и открой **История и откат → Результаты → Проверить заново**. Сравни показания с параметрами Windows.
-3. Откати этот запуск через **История и откат**. Убедись, что вернулось исходное значение. После изменений в RC1 используй для отката RC1. Откат не удаляет установленные программы и драйверы и не возвращает данные удалённых приложений.
-4. Для сравнения производительности используй одинаковую сцену, графические настройки и длительность замера. Запиши средний FPS, 1% low и P99 до и после. Подробнее в [инструкции](PERFORMANCE.md).
+1. Скопируй важные данные и сохранения игр на отдельный носитель. Сохрани там же OptimizerPC.exe. Если уже выбрал настройки, открой **Подбор настроек → Перенос плана → Сохранить JSON**. Применять план перед переустановкой не требуется.
+2. После установки Windows запусти EXE. Чтобы вернуть выбор, открой **Подбор настроек → Перенос плана → Загрузить JSON**. Проверь доступность пунктов, список установки и удаления программ. Импорт не применяет настройки автоматически.
+3. Проверь **План**, нажми **Применить план** и подтверди изменения. После перезагрузки открой **История и откат → Результаты → Проверить заново**.
 
-[Сообщить об ошибке](https://github.com/ma1teno/OptimizerPC/issues/new). Укажи номер сборки Windows из winver, версию OptimizerPC, выбранные пункты, ожидаемый результат и что произошло. Перед публикацией убери личные данные, имена учётных записей и пути из скриншотов и фрагментов отчётов. Не публикуй журнал отката целиком.
+Файл плана хранит только выбор. Он не содержит личных файлов, установщиков, сохранений игр или журнала отката.
+
+**Переход с 1.3 и RC1.** Закрой предыдущую версию перед запуском. У версий общий журнал, поэтому после настройки в 2.0 используй её для отката. Для записей 1.3 доступен откат по пунктам. Откат не удаляет установленные программы и драйверы и не возвращает данные удалённых приложений.
 
 ## Разовая настройка без переустановки
 
@@ -41,9 +42,6 @@
 - **План повтора** предлагает только доступные настройки из ограниченного списка при подтверждённом расхождении и точку восстановления. «Готово» заменяет текущий выбор, отмена сохраняет его. Установка программ, удаление приложений, изменения защиты и автозагрузки повторно не выбираются. Для записи изменений в Windows отдельно нажми **Применить план**.
 - **Обновление приложения** проверяет GitHub по кнопке. Если включить автоматическую загрузку в истории, проверка будет выполняться и при запуске. Проверенный по SHA-256 EXE сохраняется в %LocalAppData%\OptimizerPC\Updates. Запуск новой версии вручную. Исходный EXE остаётся на месте.
 
-Настройка Windows 11 для игр. Приложение показывает состояние ПК, помогает выбрать изменения и сравнить плавность до и после. Интерфейс на русском и английском. Отдельных игровых профилей нет.
-
-[Скачать опубликованную версию](https://github.com/ma1teno/OptimizerPC/releases/latest) · [Методика измерений и источники](PERFORMANCE.md) · [English](#english)
 
 ## Первый запуск
 
@@ -83,7 +81,7 @@
 
 ## English
 
-This is the 2.0.0-rc.1 pre-release for testing on Windows 11. The stable release is 1.3.0. Use the same version for setup and undo. OptimizerPC is a Windows 11 gaming utility with Russian and English UI. Run the EXE or extract the entire ZIP and run OptimizerPC.bat. Use **[ THEME ]** or the palette icon to choose Matrix, Amber, Ice or Classic and toggle digital rain. Rain is visible on all pages in terminal themes. The Windows animation preference sets the initial default only. Your saved switch takes precedence. Motion pauses when the window loses focus or is minimized. Open **Overview** to inspect display modes, CPU power limits, startup entries and memory headroom. **Sample 60 s** measures CPU and memory while you play. Use **Plan** at the bottom of any page to review your selection. Uncheck unwanted items and click **Done** to update the plan or **Cancel** to keep your selection. **Review and apply** replaces previous choices and asks for confirmation. No game profiles are required.
+OptimizerPC 2.0.0 is the stable release. Close 1.3 or RC1 before upgrading and use 2.0 for undo. To reuse a plan after reinstalling Windows, export the JSON file to a separate drive and review the imported selection before applying it. OptimizerPC is a Windows 11 gaming utility with Russian and English UI. Run the EXE or extract the entire ZIP and run OptimizerPC.bat. Use **[ THEME ]** or the palette icon to choose Matrix, Amber, Ice or Classic and toggle digital rain. Rain is visible on all pages in terminal themes. The Windows animation preference sets the initial default only. Your saved switch takes precedence. Motion pauses when the window loses focus or is minimized. Open **Overview** to inspect display modes, CPU power limits, startup entries and memory headroom. **Sample 60 s** measures CPU and memory while you play. Use **Plan** at the bottom of any page to review your selection. Uncheck unwanted items and click **Done** to update the plan or **Cancel** to keep your selection. **Review and apply** replaces previous choices and asks for confirmation. No game profiles are required.
 
 Use Ctrl+F to search. Monitor shows live charts. Frame capture uses a separately downloaded, hash-checked PresentMon 2.6.1 x64 executable. Network tests contact Cloudflare and optionally Google DNS. The loaded test downloads up to 32 MB. Cleanup shows file sizes before deletion. History supports undo by run and optional update downloads with manual launch. Review saved choices before setup. Presets retain selected program installs. Optional controls cover AC CPU limits, Delivery Optimization bandwidth, Widgets, search highlights, Edge tab sleep, paging and GPU preferences. Some changes affect every user. Check the report after restart and compare two PresentMon captures to assess results. FPS gains depend on your workload.
 

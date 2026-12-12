@@ -229,6 +229,23 @@ $global:FakeUndoError = $false
 & (Join-Path $work 'Undo-Setup.ps1') -Lang ru -RunDir (Join-Path $work 'retry') -GuiPid 0
 Check 'retry clears journal' ((Read-JsonFile (Join-Path $work 'data/undo.json')).Entries.Count -eq 0)
 $journalPath = Join-Path $work 'data/undo.json'
+# 1.3 stored Version and Entries only. A 2.0 run touching those same values
+# must retain the old snapshots and allow both generations to be undone.
+foreach ($dirName in 'legacy','upgrade','undoUpgrade','undoLegacy') {
+    New-Item -ItemType Directory -Path (Join-Path $work $dirName) | Out-Null
+}
+& (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang en -RunDir (Join-Path $work 'legacy')
+$legacyEntries = @((Read-JsonFile $journalPath).Entries | Select-Object -Property * -ExcludeProperty RunId)
+Write-JsonFile $journalPath @{Version=1;Entries=$legacyEntries} 8
+& (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang en -RunDir (Join-Path $work 'upgrade')
+$upgrade = Read-JsonFile $journalPath
+Check '1.3 journal retained alongside 2.0 history' ($upgrade.History.Count -eq 1 -and $upgrade.Entries.Count -eq 4 -and @($upgrade.Entries | Where-Object { -not $_.RunId }).Count -eq 2)
+& (Join-Path $work 'Undo-Setup.ps1') -OnlyRun $upgrade.History[0].Id -Lang en -RunDir (Join-Path $work 'undoUpgrade')
+$kept = (Read-JsonFile $journalPath).Entries
+Check 'undo upgraded run keeps the prior settings and both legacy records' ($kept.Count -eq 2 -and -not ($kept | Where-Object RunId) -and (& { . (Join-Path $work 'Mocks.ps1'); Test-OptApplied ($Options | Where-Object Name -eq GamingTweaks) }))
+& (Join-Path $work 'Undo-Setup.ps1') -Items GamingTweaks -Lang en -RunDir (Join-Path $work 'undoLegacy')
+Check 'undo legacy item after upgrade restores original registry' ((Read-JsonFile $journalPath).Entries.Count -eq 0 -and $global:FakeHKU.TotalCount() -eq $snapU)
+
 foreach ($dirName in 'old','new','blocked','undoNew','undoOld','conflict') {
     New-Item -ItemType Directory -Path (Join-Path $work $dirName) | Out-Null
 }

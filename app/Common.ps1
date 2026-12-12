@@ -3,7 +3,7 @@
 #  Подключается во все скрипты комплекта через dot-source.
 # ==================================================================
 
-$OptVersion = '2.0.0-rc.1'
+$OptVersion = '2.0.0'
 $OptRepo    = 'ma1teno/OptimizerPC'
 $OptAppDir  = $PSScriptRoot
 $OptData    = Join-Path $env:ProgramData 'OptimizerPC'   # журнал отката и список применённого
