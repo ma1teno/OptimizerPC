@@ -290,8 +290,10 @@ $styles
             <Path Fill="#7BA9FF" Data="M 12,29 L 22,14 L 31,14 L 21,29 Z"/>
           </Canvas>
         </Viewbox>
-        <TextBlock Foreground="{DynamicResource TextMain}" x:Name="AppTitle" FontSize="20" FontWeight="SemiBold" Margin="9,0,0,1" VerticalAlignment="Center"/>
-        <TextBlock x:Name="AppVer" FontSize="11" Foreground="{DynamicResource Subtle}" Margin="7,5,0,0" VerticalAlignment="Center"/>
+        <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
+          <TextBlock Foreground="{DynamicResource TextMain}" x:Name="AppTitle" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,1" VerticalAlignment="Center"/>
+          <TextBlock x:Name="AppVer" FontSize="11" Foreground="{DynamicResource Subtle}" Margin="0,0,0,0" VerticalAlignment="Center"/>
+        </StackPanel>
       </StackPanel>
       <DockPanel Grid.Row="1">
         <Border x:Name="ClockPanel" DockPanel.Dock="Top" BorderThickness="0,1" BorderBrush="{DynamicResource Edge}" Margin="16,0,16,6" Padding="0,6,0,7">

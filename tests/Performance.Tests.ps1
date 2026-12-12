@@ -77,6 +77,15 @@ try {
     Check 'timeouts do not look like zero latency' ($network.Loss -eq 100 -and $null -eq $network.Average -and $null -eq $network.Jitter)
     $asset = @{ name='OptimizerPC.exe'; browser_download_url='https://github.com/ma1teno/OptimizerPC/releases/download/v2.0.1/OptimizerPC.exe'; digest=('sha256:' + 'b'*64) }
     $release = @{ tag_name='v2.0.1'; assets=@($asset) }
+    $finalAsset = $asset.Clone()
+    $finalAsset.browser_download_url = $asset.browser_download_url.Replace('v2.0.1','v2.0.0')
+    $final = @{tag_name='v2.0.0';assets=@($finalAsset)}
+    Check 'RC can upgrade to its own final version' ((Get-ReleaseAsset $final '2.0.0-rc.1').Tag -eq 'v2.0.0')
+    Check 'same final release is not offered again' ($null -eq (Get-ReleaseAsset $final '2.0.0'))
+    Check 'RC cannot downgrade to earlier stable' ($null -eq (Get-ReleaseAsset $final '2.1.0-rc.1'))
+    $final.prerelease = $true
+    Check 'pre-release cannot become an automatic update' ($null -eq (Get-ReleaseAsset $final '1.3.0'))
+    Check 'RC can upgrade to a later stable release' ((Get-ReleaseAsset $release '2.0.0-rc.1').Tag -eq 'v2.0.1')
     Check 'verified release candidate' ((Get-ReleaseAsset $release '2.0.0').Tag -eq 'v2.0.1')
     Check 'no downgrade' ($null -eq (Get-ReleaseAsset $release '2.1.0'))
     $asset.browser_download_url = 'https://example.com/OptimizerPC.exe'

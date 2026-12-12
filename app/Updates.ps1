@@ -1,7 +1,12 @@
 ﻿function Get-ReleaseAsset($release,[string]$version) {
     if ($release.prerelease -or $release.draft -or $release.tag_name -notmatch '^v\d+\.\d+\.\d+$') { return }
     $tag = $release.tag_name
-    if ([version]$tag.Substring(1) -le [version]$version) { return }
+    # The final release of the same version supersedes a release candidate.
+    if ($version -notmatch '^(\d+\.\d+\.\d+)(-rc\.\d+)?$') { return }
+    $baseVersion = [version]$Matches[1]
+    $candidate = [bool]$Matches[2]
+    $published = [version]$tag.Substring(1)
+    if ($published -lt $baseVersion -or ($published -eq $baseVersion -and -not $candidate)) { return }
     $expected = "https://github.com/ma1teno/OptimizerPC/releases/download/$tag/OptimizerPC.exe"
     $asset = @($release.assets | Where-Object { $_.name -ceq 'OptimizerPC.exe' -and $_.browser_download_url -ceq $expected })
     if ($asset.Count -ne 1 -or $asset[0].digest -notmatch '^sha256:[a-f0-9]{64}$') { return }

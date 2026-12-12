@@ -10,11 +10,12 @@ cd "$(dirname "$0")"
 mkdir -p dist
 
 # Версия — одна на всё: из app/Common.ps1
-VERSION=$(sed -n "s/^\$OptVersion *= *'\([0-9.]*\)'.*/\1/p" app/Common.ps1 | tr -d '\r')
+VERSION=$(sed -n "s/^\$OptVersion *= *'\([0-9.rc-]*\)'.*/\1/p" app/Common.ps1 | tr -d '\r')
 [ -n "$VERSION" ] || { echo "OptVersion not found in app/Common.ps1"; exit 1; }
+NUMERIC_VERSION=${VERSION%%-*}
 cat > dist/AssemblyVersion.cs <<CS
-[assembly: System.Reflection.AssemblyVersion("$VERSION.0")]
-[assembly: System.Reflection.AssemblyFileVersion("$VERSION.0")]
+[assembly: System.Reflection.AssemblyVersion("$NUMERIC_VERSION.0")]
+[assembly: System.Reflection.AssemblyFileVersion("$NUMERIC_VERSION.0")]
 [assembly: System.Reflection.AssemblyInformationalVersion("$VERSION")]
 CS
 

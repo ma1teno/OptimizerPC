@@ -1,6 +1,17 @@
-# OptimizerPC 2.0.0
+# OptimizerPC 2.0.0-rc.1
 
-**Тестовая ветка.** Стабильная версия 1.3.0 остаётся в main и на странице выпусков. Для сборки 2.0 скачай артефакт OptimizerPC из последней успешной проверки [GitHub Actions](https://github.com/ma1teno/OptimizerPC/actions/workflows/build.yml?query=branch%3Afeature%2Foptimizer-2.0) или собери проект локально. Не запускай версии 1.3 и 2.0 параллельно. У них общий каталог настроек и журнал. После настройки в 2.0 используй её для отката.
+**Предварительный выпуск [2.0.0-rc.1](https://github.com/ma1teno/OptimizerPC/releases/tag/v2.0.0-rc.1) для тестирования на Windows 11.** Для повседневного использования доступна [стабильная 1.3.0](https://github.com/ma1teno/OptimizerPC/releases/tag/v1.3.0). Не запускай версии 1.3 и 2.0 параллельно. У них общий каталог настроек и журнал. После настройки в 2.0 используй её для отката.
+
+## Как проверить RC1
+
+Для проверки подойдёт уже используемая Windows 11 или система после переустановки. Перед изменениями сделай резервную копию важных данных. По возможности используй тестовый ПК или виртуальную машину со снимком.
+
+1. Запиши исходное значение одной обратимой настройки, например игрового режима Windows. Нажми **Снять всё**, выбери эту настройку и точку восстановления. Сверь список перед подтверждением. Не добавляй установку программ или удаление приложений для этой проверки.
+2. Проверь результат в параметрах Windows, перезагрузись и открой **История и откат → Результаты → Проверить заново**. Сравни показания с параметрами Windows.
+3. Откати этот запуск через **История и откат**. Убедись, что вернулось исходное значение. После изменений в RC1 используй для отката RC1. Откат не удаляет установленные программы и драйверы и не возвращает данные удалённых приложений.
+4. Для сравнения производительности используй одинаковую сцену, графические настройки и длительность замера. Запиши средний FPS, 1% low и P99 до и после. Подробнее в [инструкции](PERFORMANCE.md).
+
+[Сообщить об ошибке](https://github.com/ma1teno/OptimizerPC/issues/new). Укажи номер сборки Windows из winver, версию OptimizerPC, выбранные пункты, ожидаемый результат и что произошло. Перед публикацией убери личные данные, имена учётных записей и пути из скриншотов и фрагментов отчётов. Не публикуй журнал отката целиком.
 
 ## Разовая настройка без переустановки
 
@@ -66,13 +77,13 @@
 
 ## Сборка
 
-Для GUI нужны Windows PowerShell 5.1 и WPF. Каждая сборка EXE распаковывает свои файлы в отдельную папку в %LocalAppData%\OptimizerPC\builds. Старые папки сборок сохраняются, чтобы не мешать уже запущенным версиям. В корне проекта на Windows запусти `.\build-windows.ps1`. Сборка через компилятор .NET Framework создаёт неподписанные EXE и ZIP в `dist`. Для сборки через Mono используй `sh build.sh`. Тег соответствующей версии запускает проверку версии и выпуск через GitHub Actions.
+Для GUI нужны Windows PowerShell 5.1 и WPF. Каждая сборка EXE распаковывает свои файлы в отдельную папку в %LocalAppData%\OptimizerPC\builds. Старые папки сборок сохраняются, чтобы не мешать уже запущенным версиям. В корне проекта на Windows запусти `.\build-windows.ps1`. Сборка через компилятор .NET Framework создаёт неподписанные EXE и ZIP в `dist`. Для сборки через Mono используй `sh build.sh`. Тег стабильной версии запускает автоматическую публикацию. Теги RC проходят проверки, а предварительный выпуск публикуется отдельно из проверенных Windows-пакетов.
 
 Локальные тесты с подменой компонентов Windows находятся в `tests/Logic.Tests.ps1`, `tests/Flow.Tests.ps1` и `tests/Performance.Tests.ps1`. Для интерфейса запусти `tests/Performance-GUI.Tests.ps1` в режиме STA. Для `tests/Lint.ps1` нужен PSScriptAnalyzer. Тест `tests/Windows.Tests.ps1` пишет в настоящий реестр, запускай его на отдельной тестовой машине.
 
 ## English
 
-This branch is the 2.0 preview. The stable release is 1.3.0. Use the same version for setup and undo. OptimizerPC is a Windows 11 gaming utility with Russian and English UI. Run the EXE or extract the entire ZIP and run OptimizerPC.bat. Use **[ THEME ]** or the palette icon to choose Matrix, Amber, Ice or Classic and toggle digital rain. Rain is visible on all pages in terminal themes. The Windows animation preference sets the initial default only. Your saved switch takes precedence. Motion pauses when the window loses focus or is minimized. Open **Overview** to inspect display modes, CPU power limits, startup entries and memory headroom. **Sample 60 s** measures CPU and memory while you play. Use **Plan** at the bottom of any page to review your selection. Uncheck unwanted items and click **Done** to update the plan or **Cancel** to keep your selection. **Review and apply** replaces previous choices and asks for confirmation. No game profiles are required.
+This is the 2.0.0-rc.1 pre-release for testing on Windows 11. The stable release is 1.3.0. Use the same version for setup and undo. OptimizerPC is a Windows 11 gaming utility with Russian and English UI. Run the EXE or extract the entire ZIP and run OptimizerPC.bat. Use **[ THEME ]** or the palette icon to choose Matrix, Amber, Ice or Classic and toggle digital rain. Rain is visible on all pages in terminal themes. The Windows animation preference sets the initial default only. Your saved switch takes precedence. Motion pauses when the window loses focus or is minimized. Open **Overview** to inspect display modes, CPU power limits, startup entries and memory headroom. **Sample 60 s** measures CPU and memory while you play. Use **Plan** at the bottom of any page to review your selection. Uncheck unwanted items and click **Done** to update the plan or **Cancel** to keep your selection. **Review and apply** replaces previous choices and asks for confirmation. No game profiles are required.
 
 Use Ctrl+F to search. Monitor shows live charts. Frame capture uses a separately downloaded, hash-checked PresentMon 2.6.1 x64 executable. Network tests contact Cloudflare and optionally Google DNS. The loaded test downloads up to 32 MB. Cleanup shows file sizes before deletion. History supports undo by run and optional update downloads with manual launch. Review saved choices before setup. Presets retain selected program installs. Optional controls cover AC CPU limits, Delivery Optimization bandwidth, Widgets, search highlights, Edge tab sleep, paging and GPU preferences. Some changes affect every user. Check the report after restart and compare two PresentMon captures to assess results. FPS gains depend on your workload.
 

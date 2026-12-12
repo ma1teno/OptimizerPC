@@ -1,4 +1,4 @@
-# Build with the .NET Framework compiler included with Windows; no global installs.
+﻿# Build with the .NET Framework compiler included with Windows; no global installs.
 param([string]$OutputDirectory = (Join-Path $PSScriptRoot 'dist'))
 $ErrorActionPreference = 'Stop'
 $repo = $PSScriptRoot
@@ -10,15 +10,16 @@ $compiler = @(
 ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (-not $compiler) { throw '.NET Framework 4 compiler (csc.exe) not found.' }
 $common = [IO.File]::ReadAllText((Join-Path $repo 'app\Common.ps1'))
-if ($common -notmatch "(?m)^\`$OptVersion\s*=\s*'([0-9]+\.[0-9]+\.[0-9]+)'") { throw 'OptVersion not found' }
+if ($common -notmatch "(?m)^\`$OptVersion\s*=\s*'([0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?)'") { throw 'OptVersion not found' }
 $version = $Matches[1]
+$numericVersion = $version.Split('-')[0]
 $stage = Join-Path $outDir ('pkg-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $stage | Out-Null
 try {
     $versionSource = Join-Path $stage 'AssemblyVersion.cs'
     [IO.File]::WriteAllText($versionSource, @"
-[assembly: System.Reflection.AssemblyVersion("$version.0")]
-[assembly: System.Reflection.AssemblyFileVersion("$version.0")]
+[assembly: System.Reflection.AssemblyVersion("$numericVersion.0")]
+[assembly: System.Reflection.AssemblyFileVersion("$numericVersion.0")]
 [assembly: System.Reflection.AssemblyInformationalVersion("$version")]
 "@)
     $arguments = @('/nologo', '/target:winexe', '/platform:anycpu', '/optimize+', '/reference:System.Windows.Forms.dll', '/reference:System.Core.dll',

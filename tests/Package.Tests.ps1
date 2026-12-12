@@ -8,7 +8,8 @@ $dist = Join-Path $env:RUNNER_TEMP ('OptimizerPC тест ' + [guid]::NewGuid())
 & (Join-Path $repo 'build-windows.ps1') -OutputDirectory $dist
 $exe = Join-Path $dist 'OptimizerPC.exe'
 $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe))
-$version = $assembly.GetName().Version.ToString(3)
+$version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion
+if (-not $version -or $version.Split('-')[0] -ne $assembly.GetName().Version.ToString(3)) { throw 'Incorrect product version' }
 $unpacked = Join-Path $env:LOCALAPPDATA ('OptimizerPC\builds\' + $assembly.ManifestModule.ModuleVersionId.ToString('N'))
 Expand-Archive -LiteralPath (Join-Path $dist 'OptimizerPC.zip') -DestinationPath $dist
 $portable = Join-Path $dist 'OptimizerPC'
@@ -54,3 +55,13 @@ function Test-PackageLaunch($launcher,$directory) {
 }
 Test-PackageLaunch $exe $unpacked
 Test-PackageLaunch (Join-Path $portable 'OptimizerPC.bat') (Join-Path $portable 'app')
+
+# Preserve the exact artifacts exercised by this run, without rebuilding.
+$verified = Join-Path $env:RUNNER_TEMP 'OptimizerPC-verified'
+[void][IO.Directory]::CreateDirectory($verified)
+$digests = foreach ($name in 'OptimizerPC.exe','OptimizerPC.zip') {
+    $file = Join-Path $dist $name
+    Copy-Item -LiteralPath $file -Destination $verified
+    "$((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant())  $name"
+}
+Set-Content -LiteralPath (Join-Path $verified 'SHA256SUMS.txt') -Value $digests -Encoding Ascii
