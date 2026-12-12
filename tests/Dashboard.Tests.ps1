@@ -47,7 +47,19 @@ foreach ($theme in 'Classic','Ice','Amber','Matrix') {
     Check "dialogs follow $theme" ($dialog.FontFamily.Source -eq $window.FontFamily.Source)
     $dialog.Close()
 }
+function Wait-UiTicks([int]$milliseconds) {
+    $frame = New-Object Windows.Threading.DispatcherFrame
+    $timer = New-Object Windows.Threading.DispatcherTimer
+    $timer.Interval = [timespan]::FromMilliseconds($milliseconds)
+    $timer.Add_Tick({ $frame.Continue = $false })
+    $timer.Start()
+    try { [Windows.Threading.Dispatcher]::PushFrame($frame) } finally { $timer.Stop() }
+}
 Set-RainMotion $ui.RainLayer $true
+Wait-UiTicks 160
+$firstY = $ui.RainLayer.Children[0].RenderTransform.Y
+Wait-UiTicks 360
+Check 'animated rain changes position over time' ([math]::Abs($ui.RainLayer.Children[0].RenderTransform.Y - $firstY) -gt 1)
 Check 'animation starts on the decorative layer' $ui.RainLayer.Children[0].RenderTransform.HasAnimatedProperties
 Update-DigitalRain
 Check 'inactive dashboard stops animation and clock' (-not $ui.RainLayer.Children[0].RenderTransform.HasAnimatedProperties -and -not $script:clockTimer.IsEnabled)
@@ -140,6 +152,30 @@ foreach ($language in 'ru','en') {
     Show-Current
     Check "$language cleanup unchecked" ($script:cacheChecks.Count -eq 1 -and -not $script:cacheChecks[0].IsChecked)
     $script:review = @()
+}
+# Run real progress timer and split a multibyte event across two reads.
+& {
+    function Start-StateCheck { }
+    function Start-OverviewScan { }
+    $streamFile = [IO.Path]::GetTempFileName()
+    try {
+        $script:run = @{File=$streamFile;Offset=[long]0;Done=$false;Proc=@{HasExited=$false}}
+        Set-Busy $true
+        $events = @('{"t":"start","n":2}', '{"t":"step","i":1,"n":2,"text":"Проверка"}', '{"t":"done","runId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","restart":false}')
+        $utf = [Text.UTF8Encoding]::new($false)
+        [IO.File]::WriteAllText($streamFile, ($events[0] + [char]10 + $events[1].Substring(0,$events[1].Length-2)), $utf)
+        $runTimer.Start()
+        Wait-UiTicks 675
+        Check 'progress timer preserves incomplete event' ($script:run.Offset -eq ($events[0].Length+1) -and -not $script:run.Done)
+        [IO.File]::AppendAllText($streamFile, ($events[1].Substring($events[1].Length-2) + [char]10 + $events[2] + [char]10), $utf)
+        Wait-UiTicks 675
+        Check 'progress completion opens correct result link' ($script:run.Done -and -not $runTimer.IsEnabled -and $ui.BtnResults.Visibility -eq 'Visible' -and $script:run.ResultId -eq ('a'*32) -and $ui.RunLog.Children.Count -eq 1)
+    } finally {
+        $runTimer.Stop()
+        $script:run = $null
+        [IO.File]::Delete($streamFile)
+        Set-Busy $false
+    }
 }
 Open-WorkspacePage 'monitor'
 $script:live = $null

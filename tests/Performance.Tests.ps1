@@ -213,6 +213,26 @@ try {
     Check 'failed power change throws instead of reporting success' $threw
 
     $Error.Clear()
+    & {
+        function powercfg {
+            $global:LASTEXITCODE = 0
+            switch ($args[0]) {
+                '/getactivescheme' { 'Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e' }
+                '/list' { 'Power Scheme GUID: e9a42b02-d5df-448d-aa00-03f14749eb61 (Ultimate Performance)' }
+                default { $global:LASTEXITCODE = 5 }
+            }
+        }
+        function Add-UndoEntry { }
+        foreach ($name in 'UltimatePowerPlan','DisableHibernation') {
+            $threw = $false
+            try { & ($Options | Where-Object Name -eq $name).Apply } catch { $threw = $true }
+            Check "powercfg failure propagates for $name" $threw
+        }
+        $threw = $false
+        try { Undo-Entry @{Type='action'; Action='hibernate'; Data=1} } catch { $threw = $true }
+        Check 'failure to restore hibernation keeps undo available' $threw
+    }
+    $Error.Clear()
     $script:MockAc = 85; $script:DcWrites = 0
     function powercfg {
         $global:LASTEXITCODE = 0
@@ -316,6 +336,14 @@ try {
     Check 'journal failure blocks registry write' ($script:JournalFailed -and $fakeRoot.TotalCount() -eq $beforeCount)
     $script:PersistBeforeChange = $false
     $OptJournalFile = $savedPath
+
+    $legacyDir = Join-Path $tmp 'legacyDiskWatch'
+    [void][IO.Directory]::CreateDirectory($legacyDir)
+    $log = Join-Path $legacyDir 'log.txt'
+    [IO.File]::WriteAllText($log,'keep')
+    $note = Undo-Entry @{Type='file'; Path=$legacyDir}
+    Check 'legacy directory undo preserves contents and requests review' ($note -and (Test-Path -LiteralPath $log))
+    Check 'legacy files without hashes are preserved' ((Undo-Entry @{Type='file'; Path=$log}) -and (Test-Path -LiteralPath $log))
 
     $outcomes = [pscustomobject]@{
         GamingTweaks='done'; DarkTheme='done'; NoAudioDucking='done'; DisableDeliveryOpt='done'

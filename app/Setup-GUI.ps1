@@ -822,7 +822,7 @@ function Complete-Run($ev) {
             $ui.RunStep.Text = T 'Проверь сообщения ниже перед повторным запуском.' 'Check the messages below before retrying.'
         } elseif ($ev.problems -or $manual) {
             $ui.RunTitle.Text = T 'Готово, но не всё получилось' 'Done, but not everything worked'
-            $ui.RunStep.Text = (T 'Шагов с ошибками: {0}. Поставить вручную: {1}. Подробности — в отчёте.' 'Steps with errors: {0}. Install by hand: {1}. See the report for details.') -f $ev.problems, $manual
+            $ui.RunStep.Text = (T 'Шагов с ошибками: {0}. Действий вручную: {1}. Подробности — в отчёте.' 'Steps with errors: {0}. Manual actions: {1}. See the report for details.') -f $ev.problems, $manual
         } else {
             $ui.RunTitle.Text = T 'Всё готово' 'All done'
             $ui.RunStep.Text = T 'Шаги завершены без ошибок.' 'Steps completed without errors.'

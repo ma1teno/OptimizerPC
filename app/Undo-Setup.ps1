@@ -30,14 +30,22 @@ try {
 try {
     $changeLock = Enter-ChangeLock
     Open-Journal
-    if ($OnlyRun) {
-        if ($OnlyRun -notmatch '^[0-9a-f]{32}$' -or -not ($script:Journal | Where-Object RunId -eq $OnlyRun)) {
-            throw (T 'Нет записей этого запуска.' 'No entries for this run.')
-        }
-        $seen = @{}
-        foreach ($entry in $script:Journal) {
-            if ($entry.RunId -eq $OnlyRun) { $seen[$entry.Key] = $true }
-            elseif ($entry.Key -and $seen[$entry.Key]) { throw (T 'Сначала отмени более поздние изменения тех же параметров.' 'Undo newer changes to the same settings first.') }
+    $wanted = @($Items -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($PSBoundParameters.ContainsKey('Items') -and -not $wanted.Count) {
+        throw (T 'Нет выбранных пунктов отката.' 'No undo items selected.')
+    }
+    if ($PSBoundParameters.ContainsKey('OnlyRun') -and ($OnlyRun -notmatch '^[0-9a-f]{32}$' -or -not ($script:Journal | Where-Object RunId -eq $OnlyRun))) {
+        throw (T 'Нет записей этого запуска.' 'No entries for this run.')
+    }
+
+    # Check every selected key, including those shared by a bundle and a standalone option.
+    $seen = @{}
+    $selected = foreach ($entry in $script:Journal) {
+        if ((-not $OnlyRun -or $entry.RunId -eq $OnlyRun) -and (-not $wanted.Count -or $entry.Opt -in $wanted)) {
+            if ($entry.Key) { $seen[$entry.Key] = $true }
+            $entry
+        } elseif ($entry.Key -and $seen[$entry.Key]) {
+            throw (T 'Сначала отмени более поздние изменения тех же параметров.' 'Undo newer changes to the same settings first.')
         }
     }
 }
@@ -46,15 +54,19 @@ catch {
     Send-Event 'done' @{ aborted = $true; problems = 1; restart = $false; dir = $ReportDir }
     return
 }
-$wanted = @($Items -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-# Пункты в обратном порядке: что применялось последним, откатывается первым
+# Preserve the order of writes across runs. A, B, A must be undone as A, B, A.
 $opts = New-Object System.Collections.ArrayList
-for ($j = $script:Journal.Count - 1; $j -ge 0; $j--) {
-    if ($OnlyRun -and $script:Journal[$j].RunId -ne $OnlyRun) { continue }
-    $name = $script:Journal[$j].Opt
-    if ($name -and $opts -notcontains $name -and (-not $wanted.Count -or $wanted -contains $name)) { [void]$opts.Add($name) }
+$groups = @{}
+$failedKeys = @{}
+foreach ($entry in @($selected | Where-Object { $_ })) {
+    $id = "$($entry.RunId)|$($entry.Opt)"
+    if (-not $groups.ContainsKey($id)) {
+        $groups[$id] = New-Object System.Collections.ArrayList
+        [void]$opts.Add($id)
+    }
+    [void]$groups[$id].Add($entry)
 }
-
+$opts.Reverse()
 Send-Event 'start' @{ n = $opts.Count; text = (T 'Откат настройки' 'Undoing setup') }
 if (-not $opts.Count) {
     Info (T 'Откатывать нечего: журнал пуст.' 'Nothing to undo: the journal is empty.')
@@ -62,12 +74,19 @@ if (-not $opts.Count) {
 
 $i = 0
 $undone = New-Object System.Collections.ArrayList
-foreach ($name in $opts) {
+foreach ($id in $opts) {
+    $entries = $groups[$id].ToArray()
+    $name = $entries[0].Opt
+    $runId = [string]$entries[0].RunId
     $i++
     $o = $Options | Where-Object Name -eq $name | Select-Object -First 1
     $title = if ($o) { Get-OptTitle $o } else { $name }
     Start-Step $name $title $i $opts.Count
-    $entries = @($script:Journal | Where-Object { $_.Opt -eq $name -and (-not $OnlyRun -or $_.RunId -eq $OnlyRun) })
+    if ($entries | Where-Object { $_.Key -and $failedKeys[$_.Key] }) {
+        foreach ($entry in $entries) { if ($entry.Key) { $failedKeys[$entry.Key] = $true } }
+        Fail (T 'Сначала повтори неудавшийся откат более позднего изменения.' 'Retry the failed newer undo first.')
+        continue
+    }
     $beforeNotes = $manualNotes.Count
     [array]::Reverse($entries)
     foreach ($e in $entries) {
@@ -76,18 +95,19 @@ foreach ($name in $opts) {
         } catch { Write-Error -Message $_.Exception.Message -ErrorAction SilentlyContinue }
     }
     if ($Error.Count) {
+        foreach ($entry in $entries) { if ($entry.Key) { $failedKeys[$entry.Key] = $true } }
         Fail ((T 'Не удалось вернуть все значения. Повтори откат этого пункта. ' 'Some values could not be restored. Retry this item. ') + ((Get-NewErrors) -join ', '))
         continue
     }
     $needsManual = $manualNotes.Count -gt $beforeNotes -or $entries.Type -contains 'appx'
     if (-not $needsManual) { Ok (T 'Возвращено как было' 'Restored') }
-    Remove-JournalOpt $name $OnlyRun $needsManual
+    Remove-JournalOpt $name $runId $needsManual -ExactRun
     try { Save-Journal } catch {
         Fail ((T 'Не удалось сохранить журнал отката. Работа остановлена. ' 'Could not save undo journal. Stopping. ') + $_.Exception.Message)
         $script:Abort = $true
         break
     }
-    [void]$undone.Add($name)
+    if ($undone -notcontains $name) { [void]$undone.Add($name) }
 }
 
 # ------------------------------------------------------------------
@@ -110,6 +130,7 @@ if ($undone.Count) {
         }) -join "`n"
         $page = "<!doctype html><meta charset=`"utf-8`"><title>OptimizerPC</title><body style=`"font:16px Segoe UI;background:#0E1015;color:#E8EAF0;padding:24px`"><h2>$(T 'Вернуть приложения' 'Reinstall apps')</h2><p>$(T 'Нажми на приложение — откроется его страница в Microsoft Store, там кнопка «Установить».' 'Click an app to open its Microsoft Store page, then press Install.')</p><ul style=`"line-height:2`">$rows</ul></body>"
         [IO.File]::WriteAllText($html, $page, (New-Object System.Text.UTF8Encoding($false)))
+        [void]$manualNotes.Add((T 'Установи нужные приложения Store по ссылкам из файла ' 'Reinstall the Store apps you need using the links in ') + $html)
         Open-AsUser $html
         Info ((T 'Список приложений для установки открыт: {0}' 'App list to reinstall opened: {0}') -f $html)
     }

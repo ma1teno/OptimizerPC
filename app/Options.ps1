@@ -256,9 +256,11 @@ Add-Opt UltimatePowerPlan games $false 'Схема «Максимальная п
     }
     if ($guid) {
         Add-UndoEntry @{ Type = 'scheme'; Key = 'scheme'; Old = $old; Created = $created }
-        powercfg -setactive $guid | Out-Null
+        powercfg /setactive $guid | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "powercfg /setactive: $LASTEXITCODE" }
+        if ((Get-ActiveScheme) -ne $guid) { throw (T 'Схема питания не активировалась.' 'The power plan did not activate.') }
         Ok (T 'Включена' 'Enabled')
-    } else { Warn (T 'Схема недоступна на этом ПК, оставлена текущая' 'Plan not available on this PC, current plan kept') }
+    } else { Fail (T 'Схема недоступна на этом ПК, оставлена текущая' 'Plan not available on this PC, current plan kept') }
 } -Test { (powercfg /getactivescheme | Out-String) -match 'Ultimate|Максимальная' }
 
 Add-Opt DisableUsbPowerSaving games $false 'USB-устройства не засыпают' 'USB devices never sleep' `
@@ -584,6 +586,7 @@ Add-Opt DisableHibernation system $false 'Выключить гибернаци�
     $was = Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled'
     Add-UndoEntry @{ Type = 'action'; Key = 'action|hibernate'; Action = 'hibernate'; Data = [int]$was }
     powercfg /hibernate off | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "powercfg /hibernate off: $LASTEXITCODE" }
     Ok (T 'Выключена, hiberfil.sys удалён' 'Off, hiberfil.sys removed')
 } -Test { (Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled') -eq 0 -or -not (Test-Path "$env:SystemDrive\hiberfil.sys") }
 
@@ -611,13 +614,14 @@ Add-Opt MaintenanceSchedule system $false 'Обслуживание Windows в 2
 Add-Opt MaintenanceShortcut system $false 'Ярлык «Запустить обслуживание»' '"Run maintenance" shortcut' `
     'В меню Пуск: запустить обслуживание, пока не играешь.' 'In Start: run maintenance while you are not playing.' -Order 70 -Apply {
     $lnk = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\$(T 'Запустить обслуживание' 'Run maintenance').lnk"
-    if (-not (Test-Path -LiteralPath $lnk)) { Add-UndoEntry @{ Type = 'file'; Key = "file|$lnk"; Path = $lnk } }
-    $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
-    $sc.TargetPath = "$env:SystemRoot\System32\MSchedExe.exe"
-    $sc.Arguments = 'Start'
-    $sc.IconLocation = "$env:SystemRoot\System32\shell32.dll,316"
-    $sc.Description = T 'Запустить обслуживание Windows сейчас, пока ты не играешь' 'Run Windows maintenance now, while you are not playing'
-    $sc.Save()
+    New-TrackedFile $lnk {
+        $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+        $sc.TargetPath = "$env:SystemRoot\System32\MSchedExe.exe"
+        $sc.Arguments = 'Start'
+        $sc.IconLocation = "$env:SystemRoot\System32\shell32.dll,316"
+        $sc.Description = T 'Запустить обслуживание Windows сейчас, пока ты не играешь' 'Run Windows maintenance now, while you are not playing'
+        $sc.Save()
+    }
     Ok ((T 'В меню Пуск: «{0}»' 'In Start: "{0}"') -f (Split-Path $lnk -Leaf).Replace('.lnk', ''))
 } -Test {
     $d = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs"
@@ -627,7 +631,10 @@ Add-Opt MaintenanceShortcut system $false 'Ярлык «Запустить об�
 Add-Opt DiskHealthWatch system $false 'Еженедельная проверка дисков' 'Weekly disk health check' `
     'Предупредит, если диск начинает сыпаться.' 'Warns you if a drive starts failing.' -Order 70 -TestNeedsAdmin -Apply {
     $dir = Join-Path $OptData 'DiskWatch'
-    if (-not (Test-Path -LiteralPath $dir)) { Add-UndoEntry @{ Type = 'file'; Key = "file|$dir"; Path = $dir } }
+    $task = 'OptimizerPC Disk Check'
+    if (Get-ScheduledTask -TaskName $task -ErrorAction Ignore) {
+        throw (T 'Задача проверки дисков уже существует.' 'Disk check task already exists.')
+    }
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $msgTitle = T 'Проверка дисков' 'Disk check'
     $msgBody  = T 'Проблемы с диском:' 'Disk problems:'
@@ -646,8 +653,9 @@ if (`$problems) {
     [System.Windows.Forms.MessageBox]::Show("$msgBody``n``n" + (`$problems -join "``n") + "``n``n$msgTail", '$msgTitle', 'OK', 'Warning') | Out-Null
 }
 "@
-    [System.IO.File]::WriteAllText("$dir\check.ps1", $check, (New-Object System.Text.UTF8Encoding($true)))
-    $task = 'OptimizerPC Disk Check'
+    New-TrackedFile (Join-Path $dir 'check.ps1') {
+        [System.IO.File]::WriteAllText("$dir\check.ps1", $check, (New-Object System.Text.UTF8Encoding($true)))
+    }
     Add-UndoEntry @{ Type = 'task'; Key = "task|$task"; Name = $task }
     $action    = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dir\check.ps1`""
     $trigger   = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 19:00
@@ -714,8 +722,12 @@ Add-Opt GuidesToDesktop system $false 'Гайд на рабочий стол' 'G
     $src = Join-Path $OptAppDir 'Guide.html'
     if (Test-Path -LiteralPath $src) {
         $dst = Join-Path (Get-UserDesktop) (T 'Гайд по настройке ПК.html' 'PC tuning guide.html')
-        if (-not (Test-Path -LiteralPath $dst)) { Add-UndoEntry @{ Type = 'file'; Key = "file|$dst"; Path = $dst } }
-        Copy-Item -LiteralPath $src -Destination $dst -Force
+        if ((Test-Path -LiteralPath $dst -PathType Leaf) -and
+            (Get-FileHash -LiteralPath $dst -ErrorAction Stop).Hash -eq (Get-FileHash -LiteralPath $src -ErrorAction Stop).Hash) {
+            Ok (T 'Гайд уже на рабочем столе.' 'Guide is already on the desktop.')
+            return
+        }
+        New-TrackedFile $dst { [IO.File]::Copy($src, $dst, $false) }
         Ok ((T 'На рабочем столе: «{0}»' 'On the desktop: "{0}"') -f (Split-Path $dst -Leaf))
     } else { Fail (T 'Файл гайда не найден' 'Guide file not found') }
 } -Test {

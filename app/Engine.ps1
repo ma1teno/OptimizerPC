@@ -145,7 +145,7 @@ function Add-UndoEntry([hashtable]$e) {
     if ($e.Key) {
         $e.Key = $e.Key.ToLower()
         # Keep one pre-change value per run for reversible settings.
-        if ($script:RunKey -and $e.Type -in 'reg','power','scheme','pagefile','dns','nic','nicpm','svc','svcmode','logontask','appx') {
+        if ($script:RunKey -and $e.Type -in 'reg','power','scheme','pagefile','dns','nic','nicpm','svc','svcmode','logontask','appx','file') {
             if ($script:RunKeys.ContainsKey($e.Key)) { return }
             $script:RunKeys[$e.Key] = $true
         } elseif ($script:JournalKeys.ContainsKey($e.Key)) { return }
@@ -166,9 +166,9 @@ function Add-UndoEntry([hashtable]$e) {
     }
 }
 
-function Remove-JournalOpt([string]$opt, [string]$onlyRun = '', [bool]$manual = $false) {
+function Remove-JournalOpt([string]$opt, [string]$onlyRun = '', [bool]$manual = $false, [switch]$ExactRun) {
     foreach ($e in @($script:Journal | Where-Object { $_.Opt -eq $opt })) {
-        if ($onlyRun -and $e.RunId -ne $onlyRun) { continue }
+        if (($onlyRun -or $ExactRun) -and [string]$e.RunId -ne $onlyRun) { continue }
         $record = $script:History | Where-Object Id -eq $e.RunId | Select-Object -First 1
         if ($record.Results -and $record.Results.PSObject.Properties[$opt]) {
             $record.Results.$opt = if ($manual -or $e.Type -eq 'appx') { 'manualUndo' } else { 'undone' }
@@ -350,6 +350,29 @@ function Restore-Reg($e) {
     }
 }
 
+# Record ownership before writing, then fingerprint the completed file. Incomplete
+# or legacy records without a fingerprint never authorize deletion of user data.
+function New-TrackedFile([string]$path, [scriptblock]$create) {
+    if (Test-Path -LiteralPath $path -ErrorAction Stop) {
+        throw ((T 'Файл уже существует и сохранён без изменений: ' 'Existing file left unchanged: ') + $path)
+    }
+    $index = $script:Journal.Count
+    Add-UndoEntry @{ Type='file'; Key="file|$path"; Path=$path; Hash='' }
+    if ($script:Journal.Count -ne ($index + 1)) { throw (T 'Нет записи для отката.' 'Missing undo entry.') }
+    & $create
+    $script:Journal[$index].Hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash
+}
+
+function Undo-TrackedFile($entry) {
+    if (-not (Test-Path -LiteralPath $entry.Path -ErrorAction Stop)) { return }
+    $item = Get-Item -LiteralPath $entry.Path -Force -ErrorAction Stop
+    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        -not $entry.Hash -or (Get-FileHash -LiteralPath $entry.Path -Algorithm SHA256 -ErrorAction Stop).Hash -ne $entry.Hash) {
+        return ((T 'Сохранено для ручной проверки: ' 'Kept for manual review: ') + $entry.Path)
+    }
+    [IO.File]::Delete($item.FullName)
+}
+
 # Возвращает текст для пользователя, если что-то надо сделать вручную
 function Undo-Entry($e) {
     switch ($e.Type) {
@@ -413,11 +436,16 @@ function Undo-Entry($e) {
         'pnp'      { Enable-PnpDevice -InstanceId $e.Id -Confirm:$false }
         'defender' { Remove-MpPreference -ExclusionPath $e.Path }
         'task'     { Unregister-ScheduledTask -TaskName $e.Name -Confirm:$false -ErrorAction Ignore }
-        'file'     { if (Test-Path -LiteralPath $e.Path) { Remove-Item -LiteralPath $e.Path -Recurse -Force } }
+        'file'     { return (Undo-TrackedFile $e) }
         'appx'     { [void]$script:AppsToReinstall.Add($e) }
         'action' {
             switch ($e.Action) {
-                'hibernate'       { if ("$($e.Data)" -eq '1') { powercfg /hibernate on | Out-Null } }
+                'hibernate' {
+                    if ("$($e.Data)" -eq '1') {
+                        powercfg /hibernate on | Out-Null
+                        if ($LASTEXITCODE -ne 0) { throw "powercfg /hibernate on: $LASTEXITCODE" }
+                    }
+                }
                 'reservedstorage' { Set-WindowsReservedStorageState -State Enabled }
                 'bitlocker'       { return (T 'Шифрование диска включи заново вручную: Параметры → Конфиденциальность и защита → Шифрование устройства.' 'Turn drive encryption back on by hand: Settings → Privacy & security → Device encryption.') }
                 'onedrive' {

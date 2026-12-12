@@ -55,6 +55,12 @@ jobs:
       - name: WPF navigation and live counters
         shell: powershell
         run: ./tests/Dashboard.Tests.ps1
+      - name: Build and launch Windows packages
+        shell: powershell
+        timeout-minutes: 4
+        env:
+          PACKAGE_TEST_HOST: ${{ runner.environment }}
+        run: ./tests/Package.Tests.ps1
       - name: Windows tests (WPF, real registry)
         shell: powershell
         run: ./tests/Windows.Tests.ps1

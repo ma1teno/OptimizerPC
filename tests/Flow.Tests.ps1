@@ -67,6 +67,8 @@ $OptJournalFile = Join-Path $OptData 'undo.json'
 $OptAppliedFile = Join-Path $OptData 'applied.json'
 if ($global:FakeAskOverride) { function Ask { $global:FakeAsk } }
 if ($global:FakeUndoError) { function Undo-Entry { throw 'simulated undo failure' } }
+# Use the common registry value only, never touch the actual telemetry service.
+($Options | Where-Object Name -eq PrivacyTweaks).Apply = ($Options | Where-Object Name -eq AdIdentifierOff).Apply
 if ($global:FakeFailOption) { ($Options | Where-Object Name -eq 'DarkTheme').Apply = { Fail 'simulated failure' } }
 '@ | Set-Content (Join-Path $work 'Mocks.ps1') -Encoding UTF8
 foreach ($s in 'Setup-Windows.ps1', 'Undo-Setup.ps1', 'Verify-Setup.ps1') {
@@ -247,6 +249,38 @@ Check 'first run undo restores original' ((Read-JsonFile $journalPath).Entries.C
 Write-JsonFile $settings @{ Toggles = @{ InstallWUDrivers=$true; BlockDriverUpdates=$true } }
 & (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang ru -RunDir (Join-Path $work 'conflict')
 Check 'contradictory driver options refused' ((Read-Events (Join-Path $work 'conflict') | Where-Object t -eq 'done').aborted)
+Write-JsonFile $settings @{ Toggles = @{ GamingTweaks = $true } }
+foreach ($dir in 'guide','guideUndo','guideEdit','guideKeep','guideExisting') {
+    New-Item -ItemType Directory -Path (Join-Path $work $dir) | Out-Null
+}
+Write-JsonFile $settings @{Toggles=@{GuidesToDesktop=$true}}
+$guide = Join-Path $work 'desk/PC tuning guide.html'
+& (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang en -RunDir (Join-Path $work 'guide')
+Check 'guide fingerprint recorded' ((Test-Path -LiteralPath $guide) -and (Read-JsonFile $journalPath).Entries[0].Hash -eq (Get-FileHash -LiteralPath $guide).Hash)
+& (Join-Path $work 'Undo-Setup.ps1') -Items GuidesToDesktop -Lang en -RunDir (Join-Path $work 'guideUndo')
+Check 'unchanged guide removed by undo' (-not (Test-Path -LiteralPath $guide))
+& (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang en -RunDir (Join-Path $work 'guideEdit')
+[IO.File]::WriteAllText($guide,'user edit')
+& (Join-Path $work 'Undo-Setup.ps1') -Items GuidesToDesktop -Lang en -RunDir (Join-Path $work 'guideKeep')
+Check 'edited guide preserved with manual note' ((Test-Path -LiteralPath $guide) -and (Read-JsonFile $journalPath).History[0].Results.GuidesToDesktop -eq 'manualUndo')
+& (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang en -RunDir (Join-Path $work 'guideExisting')
+Check 'existing guide cannot be overwritten' ([IO.File]::ReadAllText($guide) -eq 'user edit' -and (Read-JsonFile $journalPath).History[0].Results.GuidesToDesktop -eq 'failed')
+foreach ($dir in 'firstAd','bundle','blockedAd','lastAd','undoAds','emptyItems') {
+    New-Item -ItemType Directory -Path (Join-Path $work $dir) | Out-Null
+}
+foreach ($step in 'firstAd','bundle','lastAd') {
+    $optionName = if ($step -eq 'bundle') { 'PrivacyTweaks' } else { 'AdIdentifierOff' }
+    Write-JsonFile $settings @{Toggles=@{ $optionName=$true }}
+    & (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang en -RunDir (Join-Path $work $step)
+    if ($step -eq 'bundle') {
+        & (Join-Path $work 'Undo-Setup.ps1') -Items 'AdIdentifierOff' -Lang en -RunDir (Join-Path $work 'blockedAd')
+        Check 'selective undo cannot overwrite a newer bundle' ((Read-Events (Join-Path $work 'blockedAd') | Where-Object t -eq 'done').aborted -and (Read-JsonFile $journalPath).Entries.Count -eq 2)
+    }
+}
+& (Join-Path $work 'Undo-Setup.ps1') -Items ' , ' -Lang en -RunDir (Join-Path $work 'emptyItems')
+Check 'empty selection never falls back to undo all' ((Read-Events (Join-Path $work 'emptyItems') | Where-Object t -eq 'done').aborted -and (Read-JsonFile $journalPath).Entries.Count -eq 3)
+& (Join-Path $work 'Undo-Setup.ps1') -Lang en -RunDir (Join-Path $work 'undoAds')
+Check 'interleaved single, bundle, single undo returns original state' ((Read-JsonFile $journalPath).Entries.Count -eq 0 -and $global:FakeHKU.TotalCount() -eq $snapU)
 Write-JsonFile $settings @{ Toggles = @{ GamingTweaks = $true } }
 [IO.File]::WriteAllText($journalPath, 'broken')
 & (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang ru -RunDir (Join-Path $work 'corrupt') -GuiPid 0
