@@ -207,7 +207,6 @@ $styles
     <DataTemplate x:Key="TerminalArt">
       <Viewbox Width="126" Height="98" IsHitTestVisible="False">
         <Grid Width="180" Height="140" ClipToBounds="True">
-          <Canvas Opacity=".46"/>
           <TextBlock FontFamily="Consolas" FontSize="13" FontWeight="Bold" LineHeight="12" LineStackingStrategy="BlockLineHeight" Foreground="{DynamicResource Highlight}" HorizontalAlignment="Center" VerticalAlignment="Center" xml:space="preserve">                .:++#&#10;          .:+###@@@@@&#10;   .:++#  #@@@@@@@@@@&#10; +#@@@@@  #@@@@@@@@@@&#10; #@@@@@@  #@@@@@@@@@@&#10; .......  ...........&#10; #@@@@@@  #@@@@@@@@@@&#10; +#@@@@@  #@@@@@@@@@@&#10;   ·:++#  #@@@@@@@@@@&#10;          ·:+###@@@@@&#10;                ·:++#</TextBlock>
         </Grid>
       </Viewbox>
@@ -269,6 +268,16 @@ $styles
         <RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
 
+      <UniformGrid x:Name="RainLayer" Grid.Column="1" Grid.RowSpan="2" Rows="1"
+                   ClipToBounds="True" IsHitTestVisible="False" Visibility="Collapsed">
+        <UniformGrid.OpacityMask>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="0,80" MappingMode="Absolute" SpreadMethod="Pad">
+            <GradientStop Offset="0" Color="#CCFFFFFF"/>
+            <GradientStop Offset="0.62" Color="#A8FFFFFF"/>
+            <GradientStop Offset="1" Color="#36FFFFFF"/>
+          </LinearGradientBrush>
+        </UniformGrid.OpacityMask>
+      </UniformGrid>
       <Border Grid.RowSpan="3" Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Edge}" BorderThickness="0,0,1,0"/>
       <StackPanel Orientation="Horizontal" Margin="22,0,0,0" VerticalAlignment="Center">
         <Border x:Name="TerminalMark" BorderThickness="1" BorderBrush="{DynamicResource Highlight}" Width="39" Height="33">
@@ -302,6 +311,16 @@ $styles
           <ColumnDefinition Width="*"/>
           <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
+        <Border x:Name="TitleShade" Margin="-12,-6,0,-6" Width="350" HorizontalAlignment="Left" IsHitTestVisible="False">
+          <Border.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+              <GradientStop Color="#00050706" Offset="0"/>
+              <GradientStop Color="#D8050706" Offset="0.05"/>
+              <GradientStop Color="#D8050706" Offset="0.70"/>
+              <GradientStop Color="#00050706" Offset="1"/>
+            </LinearGradientBrush>
+          </Border.Background>
+        </Border>
         <StackPanel Margin="0,0,12,0">
           <TextBlock x:Name="ShellPath" FontSize="11" Margin="0,0,0,3" Foreground="{DynamicResource Highlight}"/>
           <TextBlock x:Name="CatTitle" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"/>
@@ -395,7 +414,7 @@ $window.MinHeight = [math]::Min($window.MinHeight,$area.Height)
 $window.Width = [math]::Min($window.Width,$area.Width)
 $window.Height = [math]::Min($window.Height,$area.Height)
 $ui = @{}
-foreach ($n in 'AppTitle','ClockPanel','Clock','Calendar','Texture','ShellPath','ClassicMark','TerminalMark','BtnTheme','ClearSearch','BtnPlan','BtnClear','Search','Placeholder', 'AppVer', 'SysLine', 'BtnUpdate', 'BtnRu', 'BtnEn', 'MainPanel', 'Nav', 'CatTitle', 'Scroll', 'List',
+foreach ($n in 'AppTitle','RainLayer','TitleShade','ClockPanel','Clock','Calendar','Texture','ShellPath','ClassicMark','TerminalMark','BtnTheme','ClearSearch','BtnPlan','BtnClear','Search','Placeholder', 'AppVer', 'SysLine', 'BtnUpdate', 'BtnRu', 'BtnEn', 'MainPanel', 'Nav', 'CatTitle', 'Scroll', 'List',
                'RunPanel', 'RunTitle', 'RunStep', 'RunBar', 'RunSub', 'RunScroll', 'RunLog', 'BtnReport', 'BtnBack', 'BtnRestart',
                'Summary', 'BottomBar', 'PresetLabel', 'BtnMin', 'BtnDefaults', 'BtnMax', 'BtnRun') { $ui[$n] = $window.FindName($n) }
 $bc = New-Object System.Windows.Media.BrushConverter
@@ -1329,7 +1348,8 @@ $ui.ClearSearch.Add_Click({ $ui.Search.Clear(); [void]$ui.Search.Focus() })
 $script:clockTimer = New-Object Windows.Threading.DispatcherTimer
 $script:clockTimer.Interval = [timespan]::FromSeconds(1)
 $script:clockTimer.Add_Tick({ Update-ConsoleClock })
-$window.Add_Closed({ $script:clockTimer.Stop() })
+$window.Add_Closed({ $script:clockTimer.Stop(); Set-RainMotion $ui.RainLayer $false })
+$ui.RainLayer.Add_IsVisibleChanged({ Update-DigitalRain })
 $ui.BtnTheme.Add_Click({ Show-Appearance })
 $window.Add_Activated({ Update-DigitalRain; Update-ConsoleClock })
 $window.Add_Deactivated({ Update-DigitalRain; Update-ConsoleClock })

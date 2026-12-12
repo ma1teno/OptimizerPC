@@ -7,7 +7,12 @@ $script:palettes = [ordered]@{
 }
 $script:themeName = 'Matrix'
 if ($pref.Theme -is [string] -and $script:palettes.Contains($pref.Theme)) { $script:themeName = $pref.Theme }
-$script:rainEnabled = $pref.Rain -isnot [bool] -or $pref.Rain
+# The Windows preference supplies a first-run default only. The explicit switch wins.
+function Get-RainPreference($saved,[bool]$systemDefault) {
+    if ($saved -is [bool]) { return $saved }
+    return $systemDefault
+}
+$script:rainEnabled = Get-RainPreference $pref.Rain ([Windows.SystemParameters]::ClientAreaAnimation)
 
 function Set-ThemeResources($target) {
     $target.FontFamily = if ($script:terminal) { 'Consolas' } else { 'Segoe UI' }
@@ -46,6 +51,7 @@ function Set-Appearance {
         }
     }
     Set-ThemeResources $window
+    Initialize-RainLayer
     $ui.TerminalMark.Visibility = if ($script:terminal) { 'Visible' } else { 'Collapsed' }
     $ui.ClassicMark.Visibility = if ($script:terminal) { 'Collapsed' } else { 'Visible' }
     $ui.CatTitle.FontSize = if ($script:terminal) { 19 } else { 24 }
@@ -114,7 +120,7 @@ function New-AppearancePanel {
     $classic.Add_Checked({ $toggle.IsEnabled = $false }.GetNewClosure())
     $classic.Add_Unchecked({ $toggle.IsEnabled = $true }.GetNewClosure())
     [void]$panel.Children.Add($row)
-    $info = New-Text (T 'В терминальных темах анимация работает только на активной странице обзора.' 'In terminal themes, animation only runs on the active overview page.') 13 '#A8B1C4'
+    $info = New-Text (T 'Во всех разделах терминальных тем. Работает даже при отключённых анимациях Windows. На паузе, когда окно неактивно.' 'All pages in terminal themes. Works even with Windows animations off. Pauses when the window is inactive.') 13 '#A8B1C4'
     $info.Margin = Thick 0 6 0 16
     [void]$panel.Children.Add($info)
     $buttons = New-Object Windows.Controls.StackPanel
@@ -145,68 +151,80 @@ function Show-Appearance {
     }
 }
 
-# Animate only the decorative layer. No dispatcher polling or work in the sampler.
+# WPF moves pre-rendered columns. No per-frame script callbacks or layout work.
 function Update-DigitalRain {
-    if (-not $script:rainCanvas) { return }
-    $animate = $script:rainEnabled -and $window.IsActive -and $script:rainCanvas.IsVisible -and
-        [Windows.SystemParameters]::ClientAreaAnimation -and $window.WindowState -ne 'Minimized'
-    Set-RainMotion $script:rainCanvas $animate
+    $animate = $script:terminal -and $script:rainEnabled -and $window.IsActive -and
+        $ui.RainLayer.IsVisible -and $window.WindowState -ne 'Minimized'
+    Set-RainMotion $ui.RainLayer $animate
 }
 
 function Set-RainMotion($canvas, [bool]$animate) {
     foreach ($column in $canvas.Children) {
+        $transform = $column.RenderTransform
+        if ($transform.HasAnimatedProperties -eq $animate) { continue }
         $motion = $null
         if ($animate) {
             $motion = New-Object Windows.Media.Animation.DoubleAnimation
-            $motion.From = -144; $motion.To = 0
-            $motion.Duration = [Windows.Duration]::new([timespan]::FromSeconds($column.Tag))
+            $motion.From = -$column.Tag.Period
+            $motion.To = 0
+            $motion.Duration = [Windows.Duration]::new([timespan]::FromSeconds($column.Tag.Seconds))
             $motion.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever
-            [Windows.Media.Animation.Timeline]::SetDesiredFrameRate($motion,5)
+            [Windows.Media.Animation.Timeline]::SetDesiredFrameRate($motion,12)
         }
-        $column.RenderTransform.BeginAnimation([Windows.Media.TranslateTransform]::YProperty,$motion)
+        $transform.BeginAnimation([Windows.Media.TranslateTransform]::YProperty,$motion)
     }
 }
 
-function New-TerminalArt {
-    $art = $window.FindResource('TerminalArt').LoadContent()
-    $canvas = $art.Child.Children[0]
-    $script:rainCanvas = $canvas
-    if ($script:rainEnabled) {
-        $random = [Random]::new(73)
-        $alphabet = '01ABCDEF:+=[]/{}$#;<>?!^X9'
-        for ($i=0; $i -lt 23; $i++) {
-            $stream = New-Object Windows.Controls.StackPanel
-            $stream.RenderTransform = New-Object Windows.Media.TranslateTransform
-            $stream.Tag = 5 + $random.Next(8)
-            [Windows.Controls.Canvas]::SetLeft($stream,($i * 10))
-            [Windows.Controls.Canvas]::SetTop($stream,(-$random.Next(144)))
-            $chars = for ($j=0; $j -lt 10; $j++) { $alphabet[$random.Next($alphabet.Length)] }
-            $opacity = 0.38 + $random.NextDouble() * 0.4
-            $ink = Brush '#64E5C6'
-            $mask = [Windows.Media.LinearGradientBrush]::new([Windows.Media.Colors]::Transparent,[Windows.Media.Colors]::White,90.0)
-            $mask.Freeze()
-            for ($n=0; $n -lt 3; $n++) {
-                $line = New-Object Windows.Controls.TextBlock
-                $line.Text = $chars -join [Environment]::NewLine
-                $line.Foreground = $ink
-                $line.FontSize = 11
-                $line.LineHeight = 12
-                $line.LineStackingStrategy = 'BlockLineHeight'
-                $line.Height = 144
-                $line.Opacity = $opacity
-                $line.OpacityMask = $mask
-                [void]$stream.Children.Add($line)
-            }
-            [void]$canvas.Children.Add($stream)
-        }
-        $canvas.Add_IsVisibleChanged({ param($layer)
-            if ($layer.IsVisible) { Update-DigitalRain } else { Set-RainMotion $layer $false }
-        })
-        $canvas.Add_Unloaded({ param($oldCanvas)
-            if ($script:rainCanvas -eq $oldCanvas) { $script:rainCanvas = $null }
-        })
+function Initialize-RainLayer {
+    $ui.TitleShade.Visibility = if ($script:terminal -and $script:rainEnabled) { 'Visible' } else { 'Collapsed' }
+    $layer = $ui.RainLayer
+    Set-RainMotion $layer $false
+    $layer.Children.Clear()
+    if (-not ($script:terminal -and $script:rainEnabled)) {
+        $layer.Visibility = 'Collapsed'
+        return
     }
-    return $art
+
+    $random = [Random]::new(73)
+    $alphabet = '01ABCDEF:+=[]/{}$#;<>?!^X9'
+    $ink = Brush '#64E5C6'
+    for ($i=0; $i -lt 56; $i++) {
+        $count = $random.Next(8,15)
+        $chars = for ($j=0; $j -lt $count; $j++) { $alphabet[$random.Next($alphabet.Length)] }
+        $line = New-Object Windows.Controls.TextBlock
+        $line.FontFamily = 'Consolas'
+        $line.FontSize = 13
+        $line.LineHeight = 14
+        $line.LineStackingStrategy = 'BlockLineHeight'
+        $line.TextAlignment = 'Center'
+        $line.Text = $chars -join [Environment]::NewLine
+        $line.Foreground = $ink
+        $line.OpacityMask = [Windows.Media.LinearGradientBrush]::new([Windows.Media.Colors]::Transparent,[Windows.Media.Colors]::White,90.0)
+        $size = [Windows.Size]::new(14,14*$count)
+        $line.Measure($size)
+        $line.Arrange([Windows.Rect]::new($size))
+        $bitmap = [Windows.Media.Imaging.RenderTargetBitmap]::new(14,14*$count,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+        $bitmap.Render($line)
+        $bitmap.Freeze()
+        $period = 14 * ($count + $random.Next(3,8))
+        $fill = [Windows.Media.ImageBrush]::new($bitmap)
+        $fill.TileMode = 'Tile'
+        $fill.ViewportUnits = 'Absolute'
+        $fill.Viewport = [Windows.Rect]::new(0,-$random.Next($period),14,$period)
+        $fill.Stretch = 'None'
+        $fill.AlignmentY = 'Top'
+        $fill.Freeze()
+        $column = New-Object Windows.Shapes.Rectangle
+        $column.Width = 14
+        $column.Margin = Thick 0 0 0 (-$period)
+        $column.Fill = $fill
+        $column.Opacity = 0.55 + $random.NextDouble() * 0.45
+        $column.RenderTransform = New-Object Windows.Media.TranslateTransform
+        $column.Tag = @{ Period=[double]$period; Seconds=($period / $random.Next(36,80)) }
+        [void]$layer.Children.Add($column)
+    }
+    $layer.Visibility = 'Visible'
+    Update-DigitalRain
 }
 
 function New-ConsoleSummary($scan) {
@@ -216,7 +234,7 @@ function New-ConsoleSummary($scan) {
     $panel.BorderBrush = Brush '#77DCC9'
     $grid = New-TwoColumns
     $left = New-Object Windows.Controls.DockPanel
-    $art = New-TerminalArt
+    $art = $window.FindResource('TerminalArt').LoadContent()
     $art.Margin = Thick 0 0 14 0
     [void]$left.Children.Add($art)
     $info = New-Object Windows.Controls.StackPanel
