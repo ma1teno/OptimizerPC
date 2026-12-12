@@ -100,12 +100,18 @@ try {
     Check 'cleanup skips changed files' ((Clear-CacheSelection @($choice)).Skipped -eq 1 -and (Test-Path -LiteralPath $file))
     $choice.Files = @(Get-StaleFiles $testCache $cutoff)
     Check 'only selected fixture deleted' ((Clear-CacheSelection @($choice)).Deleted -eq 1 -and (Test-Path -LiteralPath (Join-Path $testCache 'ShaderCache/keep.bin')))
-    $hw = [pscustomobject]@{ Vendors = @('nvidia'); IsLaptop = $false; HasEthernet = $true; HasGpuAudio = $true }
+    $hw = [pscustomobject]@{ Build = 26100; Vendors = @('nvidia'); IsLaptop = $false; HasEthernet = $true; HasGpuAudio = $true }
     foreach ($preset in 'min', 'recommended', 'max') {
         $picked = @($Options | Where-Object { Get-OptPreset $_ $preset $hw })
         Check "$preset leaves experimental options off" (-not ($picked | Where-Object Name -in @('AtlasTweaks', 'GpuMsiMode', 'DisableMemoryIntegrity', 'DefenderGameExclusions', 'ReduceSvchostRam', 'NicNoInterruptModeration', 'UltimatePowerPlan', 'DisableUsbPowerSaving', 'HardwareGpuScheduling')))
         Check "$preset respects custom paging and enables windowed optimization" ($picked.Name -notcontains 'AutomaticPagefile' -and $picked.Name -contains 'WindowedOptimizations')
     }
+    $windowed = $Options | Where-Object Name -eq WindowedOptimizations
+    foreach ($preset in 'min','recommended','max') {
+        Check "$preset excludes windowed optimization before 22H2" (-not (Get-OptPreset $windowed $preset @{Build=22000}))
+        Check "$preset includes windowed optimization on 22H2 Home" (Get-OptPreset $windowed $preset @{Build=22621; Edition='Core'})
+    }
+    Check 'unknown build never enables windowed optimization' (-not (Get-OptDefault $windowed @{}))
     Check 'Home skips policy controls' ([bool](Get-RequirementProblem 'winpolicy' @{ Build = 26100; Edition = 'Core' }))
     Check 'Pro supports policy controls' (-not (Get-RequirementProblem 'winpolicy' @{ Build = 26100; Edition = 'Professional' }))
     Check 'unknown scans do not suggest changes' (@(Get-QuickFixes @{}).Count -eq 0)

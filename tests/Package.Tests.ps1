@@ -42,7 +42,13 @@ function Test-PackageLaunch($launcher,$directory) {
             throw "Payload mismatch: $($file.Name)"
         }
     }
-    if (-not $gui.CloseMainWindow() -or -not $gui.WaitForExit(20000) -or $gui.ExitCode -ne 0) { throw 'GUI did not close normally' }
+    # Get-Process attached to an existing child. Keep an OS handle open before
+    # closing the window so .NET Framework can still read its exit code.
+    [void]$gui.Handle
+    if (-not $gui.CloseMainWindow()) { throw "Window rejected close: $launcher" }
+    if (-not $gui.WaitForExit(20000)) { throw "Window close timeout: $launcher" }
+    if ($null -eq $gui.ExitCode) { throw "Process exit code unavailable: $launcher" }
+    if ($gui.ExitCode -ne 0) { throw "GUI exit code $($gui.ExitCode): $launcher" }
     if (-not $start.WaitForExit(5000) -or $start.ExitCode -ne 0) { throw 'Launcher failed' }
     Write-Output "Launch, responsive window, payload and close OK: $launcher"
 }

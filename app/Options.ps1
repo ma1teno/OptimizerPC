@@ -157,7 +157,7 @@ Add-Opt HardwareGpuScheduling games $false 'Аппаратное планиро�
 
 Add-Opt WindowedOptimizations games $true 'Оптимизация оконных игр' 'Windowed game optimizations' `
     'Для совместимых игр DirectX 10/11 в окне и без рамки: современный вывод кадров с меньшей задержкой. Для проблемной игры можно выключить отдельно в параметрах графики Windows. Перезапусти игру.' `
-    'Uses modern presentation with lower frame latency in compatible windowed/borderless DirectX 10/11 games. Can be disabled per game in Windows graphics settings. Restart the game.' -Min -Apply {
+    'Uses modern presentation with lower frame latency in compatible windowed/borderless DirectX 10/11 games. Can be disabled per game in Windows graphics settings. Restart the game.' -Requires windowed -Min -Apply {
     $dxPath = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
     $dxCur = [string](Get-RegValue $dxPath 'DirectXUserGlobalSettings')
     $parts = @($dxCur -split ';' | Where-Object { $_ -and $_ -notmatch '^\s*SwapEffectUpgradeEnable=' })

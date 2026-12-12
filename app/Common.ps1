@@ -251,6 +251,7 @@ function Get-RequirementProblem([string]$req, $hw) {
         'faxsvc' { if ($hw.Services -notcontains 'Fax') { return (T 'Служба отсутствует' 'Service unavailable') } }
         'mapsvc' { if ($hw.Services -notcontains 'MapsBroker') { return (T 'Служба отсутствует' 'Service unavailable') } }
         'mediasvc' { if ($hw.Services -notcontains 'WMPNetworkSvc') { return (T 'Служба отсутствует' 'Service unavailable') } }
+        'windowed' { if ($hw.Build -lt 22621) { return (T 'Нужна Windows 11 22H2 или новее' 'Requires Windows 11 22H2 or later') } }
         'winpolicy' {
             if ($hw.Build -lt 22621 -or $hw.Edition -notmatch '^(Professional|Enterprise|Education|IoTEnterprise)') {
                 return (T 'Нужна Windows 11 Pro, Enterprise или Education 22H2+' 'Requires Windows 11 Pro, Enterprise or Education 22H2+')
