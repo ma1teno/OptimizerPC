@@ -57,6 +57,7 @@ function Start-UpdateCheck([switch]$Download) {
 }
 
 function Show-History {
+    if ($script:resultId) { Show-RunResults; return }
     $ui.List.Children.Clear()
     $ui.CatTitle.Text = T 'История изменений' 'Change history'
     Add-Actions @(
@@ -91,6 +92,8 @@ function Show-History {
         [void]$ui.List.Children.Add((New-GroupHeader ("$($record.Time -replace 'T',' ')   /   $status   /   v$($record.Version)")))
         $names = @($Options | Where-Object { $record.Options -contains $_.Name } | ForEach-Object { Get-OptTitle $_ })
         Add-Line ((T 'План · ' 'Plan · ') + ($names -join ', '))
+        $details = New-OverviewButton (T 'Результаты' 'Results') { param($control) Open-RunResults $control.Tag }
+        $details.Tag = $record.Id
         if ($active.Count) {
             $undo = New-OverviewButton ((T 'Откатить запуск · ' 'Undo run · ') + $active.Count) {
                 param($control)
@@ -102,7 +105,7 @@ function Show-History {
                 }
             }
             $undo.Tag = @{ Id=$record.Id; Text=(($Options | Where-Object { $active -contains $_.Name } | ForEach-Object { Get-OptTitle $_ }) -join ', ') }
-            Add-Actions @($undo)
-        } else { Add-Line (T 'Нет оставшихся записей для отката.' 'No remaining undo entries.') }
+            Add-Actions @($details,$undo)
+        } else { Add-Actions @($details); Add-Line (T 'Нет оставшихся записей для отката.' 'No remaining undo entries.') }
     }
 }

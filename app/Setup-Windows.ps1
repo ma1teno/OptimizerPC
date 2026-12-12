@@ -253,7 +253,7 @@ function Install-Programs {
     }
     if (-not (Get-Command winget -ErrorAction Ignore)) {
         Fail (T 'winget недоступен. Обнови «Установщик приложений» (App Installer) в Microsoft Store и запусти настройку ещё раз.' 'winget is unavailable. Update "App Installer" in the Microsoft Store and run setup again.')
-        foreach ($n in $P.Keys) { Add-Manual $n }
+        foreach ($n in $P.Keys) { $script:outcomes.$n = 'manual'; Add-Manual $n }
         return
     }
     # VPN первым: он может понадобиться для остальных загрузок
@@ -265,13 +265,15 @@ function Install-Programs {
         $k++
         $ok = Install-WingetApp $name $P[$name]
         if (-not $ok -and $name -eq 'AmneziaVPN') { $ok = Install-AmneziaGitHub; if ($ok) { Ok 'AmneziaVPN (GitHub)' } }
-        if (-not $ok) { $progFailed += $name }
+        if ($ok) { $script:outcomes.$name = 'done' } else { $progFailed += $name }
     }
     if ($progFailed.Count -gt 0 -and (Ask-Retry ($progFailed -join ', '))) {
         $retry = $progFailed; $progFailed = @()
-        foreach ($name in $retry) { if (-not (Install-WingetApp $name $P[$name])) { $progFailed += $name } }
+        foreach ($name in $retry) {
+            if (Install-WingetApp $name $P[$name]) { $script:outcomes.$name = 'done' } else { $progFailed += $name }
+        }
     }
-    foreach ($n in $progFailed) { Add-Manual $n }
+    foreach ($n in $progFailed) { $script:outcomes.$n = 'manual'; Add-Manual $n }
 }
 
 # Удаление приложений Store: у всех пользователей и из образа, чтобы не вернулись у новых пользователей
@@ -319,6 +321,7 @@ try {
     $changeLock = Enter-ChangeLock
     Open-Journal
     New-ChangeRun (@($S.Keys | Where-Object { $S[$_] }) + @($P.Keys))
+    $script:outcomes = $script:History[0].Results
     Save-Journal
     $script:PersistBeforeChange = $true
 }
@@ -328,12 +331,22 @@ catch {
     Send-Event 'done' @{ aborted = $true; problems = 1; restart = $false; dir = $ReportDir }
     return
 }
-$ran = New-Object System.Collections.ArrayList
 $i = 0
 foreach ($st in $steps) {
     $i++
     Start-Step $st.Name $st.Title $i $steps.Count
+    $manualBefore = $script:Manual.Count
     try { & $st.Run } catch { Fail ('{0}: {1}' -f (T 'Ошибка' 'Error'), $_.Exception.Message) }
+    if ($st.Name -eq 'RemoveApps') {
+        foreach ($app in $R) {
+            $script:outcomes.($app.Name) = if ($script:removedOk -contains $app.Name) { 'done' } else { 'failed' }
+        }
+    } elseif ($st.Name -eq 'Programs') {
+        foreach ($key in $P.Keys) { if ($script:outcomes.$key -eq 'pending') { $script:outcomes.$key = 'failed' } }
+    } elseif ($script:outcomes.PSObject.Properties[$st.Name]) {
+        $script:outcomes.($st.Name) = if ($script:Problems.Contains($st.Title)) { 'failed' }
+            elseif ($script:Manual.Count -gt $manualBefore) { 'manual' } else { 'done' }
+    }
     if ($st.Name -eq 'CreateRestorePoint' -and $script:Problems.Contains($st.Title) -and -not $script:RestoreConfirmed) { $script:Abort = $true }
     $script:CurOpt = $null
     if ($script:JournalFailed) {
@@ -346,7 +359,6 @@ foreach ($st in $steps) {
         $script:Abort = $true
         break
     }
-    [void]$ran.Add($st.Name)
     if ($script:Abort) { break }
 }
 
@@ -361,15 +373,17 @@ try {
     $prev = Read-JsonFile $OptAppliedFile
     $tg = [ordered]@{}
     foreach ($o in $Options | Where-Object Kind -ne 'Program') {
-        $now = if ($o.Kind -eq 'Remove') { $script:removedOk -contains $o.Name } else { $ran -contains $o.Name }
+        $now = $script:outcomes.($o.Name) -eq 'done'
         if ($o.Name -eq 'StartupBatch' -or $o.Name -like 'Pause*') { continue }
-        if ($now -and $o.Kind -eq 'Toggle' -and $script:Problems.Contains((Get-OptTitle $o))) { $now = $false }
         $was = $prev -and $prev.Toggles -and [bool]$prev.Toggles.($o.Name)
         $tg[$o.Name] = [bool]($now -or $was)
     }
     $pg = [ordered]@{}
     if ($prev -and $prev.Programs) { foreach ($pp in $prev.Programs.PSObject.Properties) { $pg[$pp.Name] = $pp.Value } }
-    if ($ran -contains 'Programs') { foreach ($k in $P.Keys) { $pg[$k] = $P[$k] } }
+    foreach ($k in $P.Keys) {
+        if ($script:outcomes.$k -eq 'done') { $pg[$k] = $P[$k] }
+        elseif ($script:outcomes.$k -in 'failed','manual') { $pg.Remove($k) }
+    }
     Write-JsonFile $OptAppliedFile ([ordered]@{ Date = (Get-Date -Format 's'); Version = $OptVersion; Build = $hw.Build; Toggles = $tg; Programs = $pg })
 } catch { Skip-LastError }
 
@@ -392,7 +406,7 @@ if ($script:Manual.Count) {
     foreach ($m in $script:Manual) { [void]$lines.Add("- $m") }
     [void]$lines.Add('')
 }
-if (-not $script:Problems.Count -and -not $script:Manual.Count -and -not $script:Abort) { [void]$lines.Add((T 'Всё применилось.' 'Everything was applied.')); [void]$lines.Add('') }
+if (-not $script:Problems.Count -and -not $script:Manual.Count -and -not $script:Abort) { [void]$lines.Add((T 'Шаги завершены без ошибок.' 'Steps completed without errors.')); [void]$lines.Add('') }
 [void]$lines.Add((T 'Лог: optimizer-log.txt в этой папке.' 'Log: optimizer-log.txt in this folder.'))
 [void]$lines.Add((T 'Откатить: приложение -> Инструменты -> «Откатить настройку» (по пунктам или целиком).' 'Undo: app -> Tools -> "Undo setup" (item by item or everything).'))
 try { [IO.File]::WriteAllLines($reportFile, [string[]]$lines, (New-Object System.Text.UTF8Encoding($true))) } catch { Skip-LastError }
@@ -407,7 +421,7 @@ Stop-Transcript | Out-Null
 
 Send-Event 'done' @{
     aborted = [bool]$script:Abort; problems = $script:Problems.Count; manual = @($script:Manual)
-    report = $reportFile; dir = $ReportDir; restart = (-not $script:Abort)
+    runId = $script:RunKey; report = $reportFile; dir = $ReportDir; restart = (-not $script:Abort)
 }
 
 if (-not $script:OptRunDir -and -not $script:Abort) {

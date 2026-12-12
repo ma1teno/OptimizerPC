@@ -68,6 +68,7 @@ foreach ($name in $opts) {
     $title = if ($o) { Get-OptTitle $o } else { $name }
     Start-Step $name $title $i $opts.Count
     $entries = @($script:Journal | Where-Object { $_.Opt -eq $name -and (-not $OnlyRun -or $_.RunId -eq $OnlyRun) })
+    $beforeNotes = $manualNotes.Count
     [array]::Reverse($entries)
     foreach ($e in $entries) {
         try {
@@ -78,8 +79,9 @@ foreach ($name in $opts) {
         Fail ((T 'Не удалось вернуть все значения. Повтори откат этого пункта. ' 'Some values could not be restored. Retry this item. ') + ((Get-NewErrors) -join ', '))
         continue
     }
-    Ok (T 'Возвращено как было' 'Restored')
-    Remove-JournalOpt $name $OnlyRun
+    $needsManual = $manualNotes.Count -gt $beforeNotes -or $entries.Type -contains 'appx'
+    if (-not $needsManual) { Ok (T 'Возвращено как было' 'Restored') }
+    Remove-JournalOpt $name $OnlyRun $needsManual
     try { Save-Journal } catch {
         Fail ((T 'Не удалось сохранить журнал отката. Работа остановлена. ' 'Could not save undo journal. Stopping. ') + $_.Exception.Message)
         $script:Abort = $true

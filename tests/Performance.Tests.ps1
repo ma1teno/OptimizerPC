@@ -317,6 +317,27 @@ try {
     $script:PersistBeforeChange = $false
     $OptJournalFile = $savedPath
 
+    $outcomes = [pscustomobject]@{
+        GamingTweaks='done'; DarkTheme='done'; NoAudioDucking='done'; DisableDeliveryOpt='done'
+        StartupBatch='done'; GameGpuPreference='done'; Steam='done'; Discord='manual'
+        App_Clipchamp='done'; DisableMouseAcceleration='undone'; DisableWidgets='failed'
+        DisableGameRecording='pending'; BlockDriverUpdates='done'
+    }
+    $record = [pscustomobject]@{Options=$outcomes.PSObject.Properties.Name; Results=$outcomes}
+    $observed = @{GamingTweaks=$false;DarkTheme=$true;DisableDeliveryOpt=$false;StartupBatch=$false;GameGpuPreference=$false
+        App_Clipchamp=$false;DisableMouseAcceleration=$false;DisableWidgets=$true;DisableGameRecording=$false;BlockDriverUpdates=$false}
+    $rows = @(Get-RunResults $record $observed @{DisableDeliveryOpt='blocked'})
+    Check 'only available mismatched safe preferences offered' ((@($rows | Where-Object Retry).Name -join ',') -eq 'GamingTweaks')
+    Check 'current settings separate from manual work and errors' (@($rows | Where-Object Group -eq 'match').Count -eq 1 -and @($rows | Where-Object Group -eq 'attention').Count -eq 2)
+    Check 'temporary, unknown and undone items have no false mismatches' (@($rows | Where-Object Group -eq 'record').Count -eq 6)
+    Check 'old journal cannot trigger a retry' ((Get-RunResults @{Options=@('GamingTweaks')} $observed @{}).Group -eq 'record')
+    Check 'missing probe cannot trigger a retry' ((Get-RunResults @{Options=@('GamingTweaks');Results=$outcomes} @{} @{}).Group -eq 'record')
+    & {
+        function Get-AppxPackage { throw 'unavailable' }
+        $script:OptAppxNames = $null
+        Check 'failed package enumeration does not mean removed' ($null -eq (Test-OptApplied ($Options | Where-Object Name -eq App_Clipchamp)))
+    }
+
     $legacy = @(
         @{ Type = 'reg'; Opt = 'GamingTweaks'; Path = 'HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; Name = 'HwSchMode'; Value = 1 }
         @{ Type = 'reg'; Opt = 'GamingTweaks'; Path = 'HKU\sid\Software\Microsoft\DirectX\UserGpuPreferences'; Name = 'DirectXUserGlobalSettings'; Value = 'Custom=1;' }

@@ -14,7 +14,7 @@ $ErrorActionPreference = 'Continue'
 $work = Join-Path ([IO.Path]::GetTempPath()) ('opt-flow-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $work | Out-Null
 Copy-Item (Join-Path $App '*') $work
-foreach ($d in 'data', 'desk', 'run1', 'run2', 'run3', 'run4') { New-Item -ItemType Directory -Path (Join-Path $work $d) | Out-Null }
+foreach ($d in 'data', 'desk', 'run1', 'run2', 'run3', 'run4', 'mixed') { New-Item -ItemType Directory -Path (Join-Path $work $d) | Out-Null }
 
 $global:FakeHKLM = New-Object FakeKey
 $global:FakeHKU = New-Object FakeKey
@@ -47,7 +47,7 @@ function Get-AppxPackage { if ($args -notcontains '-Name' -or $args -contains 'C
 function Remove-AppxPackage { [void]$global:FakeRemoved.Add('appx') }
 function Get-AppxProvisionedPackage { [pscustomobject]@{ DisplayName = 'Clipchamp.Clipchamp'; PackageName = 'Clipchamp.Clipchamp_1.0_neutral' } }
 function Remove-AppxProvisionedPackage { [void]$global:FakeRemoved.Add('prov') }
-function winget { [void]$global:FakeWinget.Add(($args -join ' ')); $global:LASTEXITCODE = $(if ($args[0] -eq 'list') { 1 } else { 0 }) }
+function winget { [void]$global:FakeWinget.Add(($args -join ' ')); $global:LASTEXITCODE = $(if ($args[0] -eq 'list' -or $args[2] -eq $global:FakeFailedId) { 1 } else { 0 }) }
 function Get-Command { [CmdletBinding()] param([Parameter(Position = 0)][string]$Name) if ($Name -eq 'winget') { 'winget' } else { Microsoft.PowerShell.Core\Get-Command @PSBoundParameters } }
 function Get-Process { }
 function Get-StartupApps { [pscustomobject]@{ Location='HKCU'; Name='test'; Command='launch'; Enabled=$true } }
@@ -56,6 +56,9 @@ function Export-ScheduledTask { "<Task><Settings><Enabled>$($global:MockTask.Sta
 function Disable-ScheduledTask { $global:MockTask.State = 'Disabled' }
 function Enable-ScheduledTask { $global:MockTask.State = 'Ready' }
 function Open-AsUser { }
+function Get-PnpDevice { throw 'unavailable' }
+function Get-CimInstance { }
+function Read-Host { }
 function Start-Transcript { }
 function Stop-Transcript { }
 function Write-Host { }
@@ -66,9 +69,9 @@ if ($global:FakeAskOverride) { function Ask { $global:FakeAsk } }
 if ($global:FakeUndoError) { function Undo-Entry { throw 'simulated undo failure' } }
 if ($global:FakeFailOption) { ($Options | Where-Object Name -eq 'DarkTheme').Apply = { Fail 'simulated failure' } }
 '@ | Set-Content (Join-Path $work 'Mocks.ps1') -Encoding UTF8
-foreach ($s in 'Setup-Windows.ps1', 'Undo-Setup.ps1') {
+foreach ($s in 'Setup-Windows.ps1', 'Undo-Setup.ps1', 'Verify-Setup.ps1') {
     $p = Join-Path $work $s
-    $text = [IO.File]::ReadAllText($p)
+    $text = [IO.File]::ReadAllText($p) -replace '(?m)^\$Host.UI.RawUI.WindowTitle.*',''
     $text = $text.Replace(". (Join-Path `$PSScriptRoot 'Options.ps1')", ". (Join-Path `$PSScriptRoot 'Options.ps1')`r`n. (Join-Path `$PSScriptRoot 'Mocks.ps1')")
     [IO.File]::WriteAllText($p, $text, (New-Object System.Text.UTF8Encoding($true)))
 }
@@ -107,11 +110,14 @@ Check 'explorer restart is the last step' ([array]::IndexOf(@($steps.text), 'П�
 Check 'no fail events' (-not ($ev | Where-Object t -eq 'fail'))
 if ($ev | Where-Object t -eq 'fail') { $ev | Where-Object t -eq 'fail' | ForEach-Object { [Console]::WriteLine("  fail: $($_.text)") } }
 Check 'done event ok' ($done -and -not $done.aborted -and $done.problems -eq 0 -and $done.restart)
-Check 'summary report written' ($done -and (Test-Path $done.report) -and ((Get-Content $done.report -Raw) -match 'Всё применилось'))
+Check 'summary report written' ($done -and (Test-Path $done.report) -and ((Get-Content $done.report -Raw) -match 'Шаги завершены без ошибок'))
 Check 'app removed for all users and image' ($global:FakeRemoved -contains 'appx' -and $global:FakeRemoved -contains 'prov')
 Check 'winget install Steam' ([bool]($global:FakeWinget | Where-Object { $_ -match '^install --id Valve.Steam' }))
 foreach ($name in $regOnly) { $o = $Options | Where-Object Name -eq $name; Check "$name applied" ([bool](& { . (Join-Path $work 'Mocks.ps1'); Test-OptApplied $o })) }
 $journal = Get-Content (Join-Path $work 'data\undo.json') -Raw | ConvertFrom-Json
+$outcome = $journal.History[0].Results
+Check 'completion references the exact run' ($done.runId -eq $journal.History[0].Id -and $done.runId.Length -eq 32)
+Check 'per-item results include installs and removals' ($outcome.Steam -eq 'done' -and $outcome.GamingTweaks -eq 'done' -and $outcome.App_Clipchamp -eq 'done')
 $jOpts = @($journal.Entries | ForEach-Object Opt | Select-Object -Unique)
 Check 'journal has every applied item and the app' (-not ($regOnly | Where-Object { $jOpts -notcontains $_ }) -and $jOpts -contains 'App_Clipchamp')
 Check 'restore point not in journal' ($jOpts -notcontains 'CreateRestorePoint' -and -not ($journal.Entries | Where-Object Name -eq 'SystemRestorePointCreationFrequency'))
@@ -130,6 +136,16 @@ Check 'aborted when restore point fails and user says no' ($done2.aborted -and @
 Check 'nothing changed after abort' ($global:FakeHKU.TotalCount() -eq $before)
 $applied2 = Get-Content (Join-Path $work 'data\applied.json') -Raw | ConvertFrom-Json
 Check 'applied.json keeps earlier run' ($applied2.Toggles.GamingTweaks -and $applied2.Programs.Steam)
+$stopped = (Read-JsonFile (Join-Path $work 'data/undo.json')).History[0].Results
+Check 'stopped run distinguishes error and unstarted items' ($stopped.CreateRestorePoint -eq 'failed' -and $stopped.Steam -eq 'pending' -and $stopped.GamingTweaks -eq 'pending')
+$global:FakeFailedId = 'Discord.Discord'
+Write-JsonFile $settings @{ Toggles=@{}; Programs=@{ Discord=$true; 'Mozilla Firefox'=$true } }
+& (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang en -RunDir (Join-Path $work 'mixed') -GuiPid 0
+$mixed = (Read-JsonFile (Join-Path $work 'data/undo.json')).History[0]
+$installed = (Read-JsonFile (Join-Path $work 'data/applied.json')).Programs
+Check 'partial installs tracked individually' ($mixed.Status -eq 'partial' -and $mixed.Results.Discord -eq 'manual' -and $mixed.Results.'Mozilla Firefox' -eq 'done')
+Check 'unsuccessful install excluded from verification' (-not $installed.Discord -and $installed.'Mozilla Firefox' -and $installed.Steam)
+$global:FakeFailedId = $null
 $global:FakeAskOverride = $false; $global:FakeRestoreCreates = $true
 
 # ---------- Откат всего ----------
@@ -144,6 +160,8 @@ Check 'undo done' ($done3 -and $done3.problems -eq 0)
 Check 'registry back to original (HKLM)' ($global:FakeHKLM.TotalCount() -eq $snapLM)
 Check 'registry back to original (HKU)' ($global:FakeHKU.TotalCount() -eq $snapU)
 $journal3 = Get-Content (Join-Path $work 'data\undo.json') -Raw | ConvertFrom-Json
+$original = $journal3.History | Where-Object Id -eq $done.runId
+Check 'Store links are not a completed reinstall' ($original.Results.App_Clipchamp -eq 'manualUndo' -and $original.Results.GamingTweaks -eq 'undone')
 Check 'journal empty after undo' (@($journal3.Entries | Where-Object { $_ }).Count -eq 0)
 $applied3 = Get-Content (Join-Path $work 'data\applied.json') -Raw | ConvertFrom-Json
 Check 'applied.json cleared for undone items' (-not $applied3.Toggles.GamingTweaks -and -not $applied3.Toggles.App_Clipchamp)
@@ -166,6 +184,10 @@ Write-JsonFile $settings @{ Toggles=@{StartupBatch=$true}; Startup=$batch; Remov
 $batchJournal = Read-JsonFile (Join-Path $work 'data/undo.json')
 Check 'run and task changes recorded before write' ($batchJournal.Entries.Type -contains 'reg' -and $batchJournal.Entries.Type -contains 'logontask' -and $global:MockTask.State -eq 'Disabled')
 Check 'current account removal leaves image alone' ($global:FakeRemoved -contains 'appx' -and $global:FakeRemoved -notcontains 'prov')
+& (Join-Path $work 'Verify-Setup.ps1') -Lang en
+$verification = Get-Content (Join-Path $work 'desk/OptimizerPC/Verify report.txt') -Encoding UTF8 -Raw
+Check 'verification reports one-time edits as information' ($verification -match '\[INFO\].*Review the selected entries manually')
+Check 'verification distinguishes unavailable device and program checks' ($verification -match '\[INFO\] Device list unavailable' -and $verification -match '\[INFO\] Steam .*winget')
 & (Join-Path $work 'Undo-Setup.ps1') -OnlyRun $batchJournal.History[0].Id -Lang en -RunDir (Join-Path $work 'undoBatch') -GuiPid 0
 Check 'per-run undo restores task and startup registry entry' ($global:MockTask.State -eq 'Ready' -and $global:FakeHKU.TotalCount() -eq $snapU)
 
@@ -217,6 +239,8 @@ Check 'two runs keep separate snapshots' ($first.Id -ne $second.Id -and $second.
 & (Join-Path $work 'Undo-Setup.ps1') -Lang ru -OnlyRun $first.Id -RunDir (Join-Path $work 'blocked')
 Check 'cannot overwrite newer user state' ((Read-Events (Join-Path $work 'blocked') | Where-Object t -eq 'done').aborted -and (Read-JsonFile $journalPath).Entries.Count -eq 4)
 & (Join-Path $work 'Undo-Setup.ps1') -Lang ru -OnlyRun $second.Id -RunDir (Join-Path $work 'undoNew')
+$historyAfter = (Read-JsonFile $journalPath).History
+Check 'only the newer result is marked undone' ($historyAfter[0].Results.GamingTweaks -eq 'undone' -and $historyAfter[1].Results.GamingTweaks -eq 'done')
 Check 'second run undo restores first result' ((Read-JsonFile $journalPath).Entries.Count -eq 2 -and (& { . (Join-Path $work 'Mocks.ps1'); Test-OptApplied ($Options | Where-Object Name -eq GamingTweaks) }))
 & (Join-Path $work 'Undo-Setup.ps1') -Lang ru -OnlyRun $first.Id -RunDir (Join-Path $work 'undoOld')
 Check 'first run undo restores original' ((Read-JsonFile $journalPath).Entries.Count -eq 0 -and $global:FakeHKU.TotalCount() -eq $snapU)

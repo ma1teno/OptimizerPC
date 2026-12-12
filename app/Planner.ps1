@@ -151,14 +151,55 @@ function Get-AdviceOptions($scan,$hardware,$applied,$unavailable) {
     }
 }
 
-function Get-ChangedSettings($previous,$applied,$unavailable) {
+function Get-RetrySettings {
     # Never reselect installations, removals, service pauses or security changes.
-    $safe = 'GamingTweaks','WindowedOptimizations','NoAudioDucking','DisableEdgeBackground',
+    'GamingTweaks','WindowedOptimizations','NoAudioDucking','DisableEdgeBackground',
         'DisableDeliveryOpt','LimitBackgroundDownloads','DisableWidgets','HideSearchHighlights',
         'SleepEdgeTabs','DisableGameRecording','DisableMouseAcceleration','CleanTaskbar','DarkTheme',
         'AutomaticPagefile','AdIdentifierOff','HideWindowsTips'
-    foreach ($key in $safe) {
+}
+
+function Get-ChangedSettings($previous,$applied,$unavailable) {
+    foreach ($key in Get-RetrySettings) {
         if ($previous.Toggles.$key -eq $true -and $applied.ContainsKey($key) -and $applied[$key] -eq $false -and -not $unavailable[$key]) { $key }
+    }
+}
+
+# A step outcome is historical. A probe describes the current account at scan time.
+function Get-RunResults($record, $observed, $unavailable) {
+    $safe = @(Get-RetrySettings)
+    foreach ($o in $Options) {
+        $key = $o.Name
+        if ($record.Options -notcontains $key) { continue }
+        $outcome = $record.Results.$key
+        $group = 'record'
+        $label = switch ($outcome) {
+            'failed' { $group = 'attention'; T 'Ошибка шага' 'Step error' }
+            'manual' { $group = 'attention'; T 'Установить вручную' 'Manual install' }
+            'manualUndo' { $group = 'attention'; T 'Заверши откат вручную' 'Finish undo manually' }
+            'undone' { T 'Выполнен откат' 'Undone' }
+            'pending' { T 'Нет результата' 'No result' }
+            'done' {
+                if ($o.Kind -eq 'Program') { T 'Установка подтверждена' 'Install confirmed' }
+                elseif ($key -in 'StartupBatch','GameGpuPreference','InstallGpuDriver','InstallWUDrivers','CreateRestorePoint' -or $key -like 'Pause*') {
+                    T 'Шаг выполнен' 'Step completed'
+                } elseif ($o.TestNeedsAdmin) { T 'Нужны права админа' 'Admin check required' }
+                elseif ($observed[$key] -is [bool]) {
+                    if ($observed[$key]) {
+                        $group = 'match'
+                        if ($o.Kind -eq 'Remove') { T 'Нет в профиле' 'Absent for user' } else { T 'Совпадает' 'Matches' }
+                    } else {
+                        $group = 'different'
+                        if ($o.Kind -eq 'Remove') { T 'Есть в профиле' 'Present for user' } else { T 'Отличается' 'Differs' }
+                    }
+                } else { T 'Без проверки' 'Unchecked' }
+            }
+            default { T 'Старая запись' 'Legacy entry' }
+        }
+        [pscustomobject]@{
+            Name=$key; Title=(Get-OptTitle $o); Label=$label; Group=$group
+            Retry=($group -eq 'different' -and $o.Kind -eq 'Toggle' -and $key -in $safe -and -not $unavailable[$key])
+        }
     }
 }
 

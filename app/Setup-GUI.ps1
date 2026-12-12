@@ -36,6 +36,7 @@ try {
 . (Join-Path $root 'Studio.ps1')
 . (Join-Path $root 'Utilities.ps1')
 . (Join-Path $root 'Updates.ps1')
+. (Join-Path $root 'Results.ps1')
 . (Join-Path $root 'Measure.ps1')
 $script:OptGameExecutable = [string]$pref.GameExecutable
 $script:autoFetch = $pref.AutoFetch -is [bool] -and $pref.AutoFetch
@@ -396,11 +397,12 @@ $styles
               <StackPanel x:Name="RunLog"/>
             </ScrollViewer>
           </Border>
-          <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+          <WrapPanel Grid.Row="5" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button x:Name="BtnResults" Style="{StaticResource Btn}" Margin="0,0,10,0" Visibility="Collapsed"/>
             <Button x:Name="BtnReport" Style="{StaticResource Btn}" Margin="0,0,10,0" Visibility="Collapsed"/>
             <Button x:Name="BtnBack" Style="{StaticResource Btn}" Margin="0,0,10,0" Visibility="Collapsed"/>
             <Button x:Name="BtnRestart" Style="{StaticResource Btn}" Background="{DynamicResource Pressed}" Foreground="White" FontWeight="SemiBold" Visibility="Collapsed"/>
-          </StackPanel>
+          </WrapPanel>
         </Grid>
       </Border>
   </Grid>
@@ -415,7 +417,7 @@ $window.Width = [math]::Min($window.Width,$area.Width)
 $window.Height = [math]::Min($window.Height,$area.Height)
 $ui = @{}
 foreach ($n in 'AppTitle','RainLayer','TitleShade','ClockPanel','Clock','Calendar','Texture','ShellPath','ClassicMark','TerminalMark','BtnTheme','ClearSearch','BtnPlan','BtnClear','Search','Placeholder', 'AppVer', 'SysLine', 'BtnUpdate', 'BtnRu', 'BtnEn', 'MainPanel', 'Nav', 'CatTitle', 'Scroll', 'List',
-               'RunPanel', 'RunTitle', 'RunStep', 'RunBar', 'RunSub', 'RunScroll', 'RunLog', 'BtnReport', 'BtnBack', 'BtnRestart',
+               'RunPanel', 'RunTitle', 'RunStep', 'RunBar', 'RunSub', 'RunScroll', 'RunLog', 'BtnResults', 'BtnReport', 'BtnBack', 'BtnRestart',
                'Summary', 'BottomBar', 'PresetLabel', 'BtnMin', 'BtnDefaults', 'BtnMax', 'BtnRun') { $ui[$n] = $window.FindName($n) }
 $bc = New-Object System.Windows.Media.BrushConverter
 try { $window.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([Uri](Join-Path $root 'app.ico')) } catch { $null = $_ }
@@ -692,8 +694,11 @@ function Set-Preset([string]$preset) {
 # ------------------------------------------------------------------
 #  План: что будет сделано
 # ------------------------------------------------------------------
-function New-PlanReview {
+function New-PlanReview([switch]$Retry) {
     $intro = T 'Сними лишние пункты и нажми «Готово». Изменится только выбор в плане. Настройки Windows применяются отдельно.' 'Uncheck items and click Done to update your selection. Applying Windows changes is a separate step.'
+    if ($Retry) {
+        $intro = T 'Оставь нужные пункты. «Готово» заменит текущий план этим списком. Изменения в Windows нужно подтвердить отдельно.' 'Keep the items you want. Done replaces the current plan with this list. Applying it requires separate confirmation.'
+    }
     $d = New-DialogGrid $intro -WithButtons
     $checks = @()
     foreach ($category in $Categories) {
@@ -788,7 +793,7 @@ function Start-Run([string]$scriptName, [string]$extraArgs, [string]$title) {
     $ui.RunStep.Text = T 'Запускаю...' 'Starting...'
     $ui.RunSub.Text = ''
     $ui.RunBar.Maximum = 1; $ui.RunBar.Value = 0
-    foreach ($b in 'BtnReport', 'BtnBack', 'BtnRestart') { $ui[$b].Visibility = 'Collapsed' }
+    foreach ($b in 'BtnResults', 'BtnReport', 'BtnBack', 'BtnRestart') { $ui[$b].Visibility = 'Collapsed' }
     Set-Busy $true
     $runTimer.Start()
 }
@@ -806,6 +811,10 @@ function Complete-Run($ev) {
     $state.StartupBatch = $false
     Update-Problems
     if ($ev) {
+        if ($ev.runId -match '^[a-f0-9]{32}$') {
+            $r.ResultId = $ev.runId
+            $ui.BtnResults.Visibility = 'Visible'
+        }
         $r.Report = [string]$ev.report; $r.ReportDir = [string]$ev.dir; $r.Restart = [bool]$ev.restart
         $manual = @($ev.manual | Where-Object { $_ }).Count
         if ($ev.aborted) {
@@ -816,7 +825,7 @@ function Complete-Run($ev) {
             $ui.RunStep.Text = (T 'Шагов с ошибками: {0}. Поставить вручную: {1}. Подробности — в отчёте.' 'Steps with errors: {0}. Install by hand: {1}. See the report for details.') -f $ev.problems, $manual
         } else {
             $ui.RunTitle.Text = T 'Всё готово' 'All done'
-            $ui.RunStep.Text = T 'Всё применилось.' 'Everything was applied.'
+            $ui.RunStep.Text = T 'Шаги завершены без ошибок.' 'Steps completed without errors.'
         }
         if ($r.Restart) { $ui.RunStep.Text += ' ' + (T 'Чтобы всё заработало, нужна перезагрузка.' 'A restart is needed for everything to take effect.') }
     } else {
@@ -891,6 +900,12 @@ $runTimer.Add_Tick({
     }
 })
 
+$ui.BtnResults.Add_Click({
+    Set-Busy $false
+    Open-WorkspacePage 'history'
+    Open-RunResults $script:run.ResultId
+    Update-Summary
+})
 $ui.BtnBack.Add_Click({ Set-Busy $false; Show-Current; Update-Summary })
 $ui.BtnReport.Add_Click({
     $r = $script:run
@@ -907,16 +922,23 @@ $ui.BtnRestart.Add_Click({
 #  Бейджи «уже так» и установленные приложения Store — в фоне
 # ------------------------------------------------------------------
 function Start-StateCheck {
+    # Never publish an older snapshot after a run finishes.
+    if ($script:checkingState) { $script:repeatStateCheck = $true; return }
+    $script:checkingState = $true
+    $script:lastCheck = $null
     Start-Background {
         param($root, $lang, $arg)
         $global:OptLang = $lang
         . (Join-Path $root 'Common.ps1')
         . (Join-Path $root 'Options.ps1')
-        $applied = @{}; $blocked = @{}
+        $applied = @{}; $blocked = @{}; $removed = @{}
         $packages = @()
         try { $packages = @(Get-AppxPackage -ErrorAction Stop) } catch { $packages = $null }
         foreach ($o in $Options) {
             if ($o.Kind -eq 'Remove') {
+                if ($null -ne $packages) {
+                    $removed[$o.Name] = -not ($packages | Where-Object { $o.Packages -contains $_.Name })
+                }
                 $blocked[$o.Name] = if ($null -eq $packages) { T 'Проверка недоступна' 'Scan unavailable' } else { Get-RemovalBlock $o $packages }
                 continue
             }
@@ -924,11 +946,18 @@ function Start-StateCheck {
             $v = Test-OptApplied $o
             if ($null -ne $v) { $applied[$o.Name] = $v }
         }
-        [pscustomobject]@{ Applied = $applied; Blocked = $blocked }
+        [pscustomobject]@{ Applied = $applied; Blocked = $blocked; Removed = $removed }
     } {
         param($res)
         $r = $res | Select-Object -First 1
-        if (-not $r) { return }
+        $script:checkingState = $false
+        if ($script:repeatStateCheck) { $script:repeatStateCheck = $false; Start-StateCheck; return }
+        if (-not $r.Applied) {
+            if ($script:resultId -and (Test-Page 'history')) { Show-History }
+            return
+        }
+        $script:observed = $r.Applied + $r.Removed
+        $script:lastCheck = Get-Date -Format 'dd.MM.yyyy HH:mm:ss'
         $script:applied = $r.Applied
         $script:applied.GameGpuPreference = [bool]$script:OptGameExecutable -and (Test-GameGpuPreference $script:OptGameExecutable)
         $script:appxProblems = $r.Blocked
@@ -1260,6 +1289,7 @@ function Show-Current {
     if ($i -lt 0) { return }
     $query = $ui.Search.Text.Trim()
     $location = if ($query) { 'search' } else { $navKeys[$i] }
+    if ($location -ne 'history') { $script:resultId = $null }
     $ui.ShellPath.Text = "OPTIMIZERPC  //  ~/$location"
     if ($query) {
         $ui.List.Children.Clear()
@@ -1308,6 +1338,7 @@ function Apply-Lang {
     $ui.BtnDefaults.ToolTip = T 'Базовые настройки, звук, фон Edge и раздача обновлений при поддержке. Выбор программ сохранится.' 'Basic settings, audio, Edge background activity and update sharing where supported. Keeps program selections.'
     $ui.BtnMax.ToolTip = T 'Рекомендуемые настройки и отключение захвата Xbox Game Bar. Программы выбираются отдельно.' 'Recommended settings plus disabling Xbox Game Bar capture. Program choices are separate.'
     $ui.BtnRun.Content = T 'Применить план' 'Apply plan'
+    $ui.BtnResults.Content = T 'Результаты' 'Results'
     $ui.BtnReport.Content = T 'Открыть отчёт' 'Open report'
     $ui.BtnBack.Content = T 'К настройкам' 'Back to settings'
     $ui.BtnRestart.Content = T 'Перезагрузить сейчас' 'Restart now'

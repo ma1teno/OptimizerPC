@@ -102,7 +102,10 @@ function Enter-ChangeLock {
 function New-ChangeRun($names) {
     $script:RunKey = [guid]::NewGuid().ToString('N')
     $script:RunKeys = @{}
+    $results = [ordered]@{}
+    foreach ($name in $names) { $results[$name] = 'pending' }
     $record = [pscustomobject]@{
+        Results = [pscustomobject]$results
         Id = $script:RunKey; Time = (Get-Date -Format 's'); Version = $OptVersion
         Options = @($names); Status = 'started'; Problems = 0
     }
@@ -163,9 +166,13 @@ function Add-UndoEntry([hashtable]$e) {
     }
 }
 
-function Remove-JournalOpt([string]$opt, [string]$onlyRun = '') {
+function Remove-JournalOpt([string]$opt, [string]$onlyRun = '', [bool]$manual = $false) {
     foreach ($e in @($script:Journal | Where-Object { $_.Opt -eq $opt })) {
         if ($onlyRun -and $e.RunId -ne $onlyRun) { continue }
+        $record = $script:History | Where-Object Id -eq $e.RunId | Select-Object -First 1
+        if ($record.Results -and $record.Results.PSObject.Properties[$opt]) {
+            $record.Results.$opt = if ($manual -or $e.Type -eq 'appx') { 'manualUndo' } else { 'undone' }
+        }
         $script:Journal.Remove($e)
         if ($e.Key) { $script:JournalKeys.Remove($e.Key) }
     }

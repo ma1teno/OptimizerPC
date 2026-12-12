@@ -265,7 +265,7 @@ function Get-RequirementProblem([string]$req, $hw) {
 function Get-AppxNames {
     if ($null -eq $script:OptAppxNames) {
         $u = Get-SessionUser
-        $pk = if ($u.IsOther -and (Test-IsAdmin)) { Get-AppxPackage -User $u.Sid -ErrorAction Ignore } else { Get-AppxPackage -ErrorAction Ignore }
+        $pk = if ($u.IsOther -and (Test-IsAdmin)) { Get-AppxPackage -User $u.Sid -ErrorAction Stop } else { Get-AppxPackage -ErrorAction Stop }
         $script:OptAppxNames = @($pk | ForEach-Object Name)
     }
     return $script:OptAppxNames

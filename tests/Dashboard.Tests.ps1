@@ -74,6 +74,35 @@ foreach ($language in 'ru','en') {
         $window.Content.UpdateLayout()
         Check "$language loads $section" ($ui.List.Children.Count -gt 0 -and $ui.CatTitle.Text -and $ui.Nav.SelectedIndex -eq [array]::IndexOf($navKeys,$section))
     }
+    & {
+        $fakeRun = [pscustomobject]@{ Id=('a'*32); Time='2026-12-12T10:00:00'; Options=@('GamingTweaks','Steam','StartupBatch','App_Clipchamp')
+            Results=@{GamingTweaks='done';Steam='manual';StartupBatch='done';App_Clipchamp='done'} }
+        function Read-JsonFile { @{History=@($fakeRun)} }
+        $script:lastCheck = '10:01:00'
+        $script:observed = @{GamingTweaks=$false;StartupBatch=$false;App_Clipchamp=$false}
+        Open-WorkspacePage 'history'
+        $script:run = @{ResultId=$fakeRun.Id;Done=$true}
+        $ui.BtnResults.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        $retryButton = $ui.List.Children[3].Children[0]
+        Check "$language opens results of the completed run" ($ui.ShellPath.Text -like '*/history/results' -and $retryButton.Tag.Count -eq 1 -and $retryButton.Tag[0] -eq 'GamingTweaks')
+        Set-QuickSelection @('Steam')
+        $preview = New-RetryReview @('GamingTweaks','App_Clipchamp','Steam')
+        Check "$language preview leaves current plan intact" ($state.Steam -and -not $state.GamingTweaks -and $preview.Checks.Count -eq 2 -and $preview.Checks.Tag -contains 'GamingTweaks' -and $preview.Checks.Tag -contains 'CreateRestorePoint')
+        function New-SubWindow {
+            $fake = [pscustomobject]@{ Content = $null }
+            $fake | Add-Member -MemberType ScriptMethod -Name ShowDialog -Value { return $script:retryChoice }
+            return $fake
+        }
+        $script:retryChoice = $false
+        $retryButton.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        Check "$language cancel retry preserves plan" ($state.Steam -and -not $state.GamingTweaks)
+        $script:retryChoice = $true
+        $retryButton.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        Check "$language accept retry stages only proposed settings" ($state.GamingTweaks -and $state.CreateRestorePoint -and -not $state.Steam -and -not $state.App_Clipchamp -and -not $state.StartupBatch)
+        $ui.List.Children[0].Children[0].RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        Check "$language returns to history" (-not $script:resultId -and $ui.ShellPath.Text -like '*/history')
+        $script:run = $null
+    }
     Open-WorkspacePage 'advisor'
     foreach ($tab in 'portable','compare','hardware','plan') {
         $script:advisorTab = $tab

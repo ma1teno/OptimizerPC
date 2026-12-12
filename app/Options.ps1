@@ -59,6 +59,7 @@ Add-Opt InstallGpuDriver drivers $false 'Драйвер видеокарты' 'G
     if ($hw.Vendors -contains 'amd' -and $hw.Vendors -notcontains 'nvidia') {
         Warn (T 'AMD не даёт скачивать драйвер автоматически. Сейчас откроется официальная страница — скачай «AMD Software: Adrenalin Edition» (кнопка Auto-Detect).' 'AMD does not allow automatic driver downloads. The official page will open: download "AMD Software: Adrenalin Edition" (Auto-Detect button).')
         Info (T 'Пока ставлю базовый драйвер через Центр обновления.' 'Meanwhile a basic driver is installed via Windows Update.')
+        Add-Manual (T 'Драйвер AMD — amd.com/support' 'AMD driver — amd.com/support')
         Open-AsUser 'https://www.amd.com/en/support/download/drivers.html'
     }
 }
@@ -855,7 +856,9 @@ function Get-OptPreset($o, [string]$preset, $hw) {
 
 # Применено ли сейчас: $true / $false, $null — проверить нельзя
 function Test-OptApplied($o) {
-    if ($o.Kind -eq 'Remove') { return (-not (Test-AppxPresent $o.Packages)) }
+    if ($o.Kind -eq 'Remove') {
+        try { return (-not (Test-AppxPresent $o.Packages)) } catch { Skip-LastError; return $null }
+    }
     if (-not $o.Test) { return $null }
     try { return [bool](& $o.Test) } catch { Skip-LastError; return $null }
 }
