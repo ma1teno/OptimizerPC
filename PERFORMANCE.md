@@ -82,3 +82,12 @@ USB selective suspend, MSI, Interrupt Moderation, объединение слу�
 Новые функции проверяются на подменённых реестре, CIM и powercfg; тесты не оптимизируют компьютер разработчика. Покрыты применение/откат независимых пунктов, два `.exe`, сохранность других графических флагов, ручные файлы подкачки на двух дисках, сохранение OEM-схемы, отказ powercfg, миграция старого журнала, ошибки CSV и расчёты метрик. Отдельно проверяется WPF-разметка на русском и английском и сквозной сценарий с ошибочным шагом.
 
 Тесты не заменяют измерения FPS и задержки на реальном игровом железе. Такие измерения в рамках этой доработки не проводились.
+
+## Справка к подбору настроек 2.0
+
+- [Microsoft, Remove-AppxPackage](https://learn.microsoft.com/en-us/powershell/module/appx/remove-appxpackage) и [Remove-AppxProvisionedPackage](https://learn.microsoft.com/en-us/powershell/module/dism/remove-appxprovisionedpackage) описывают удаление приложения у пользователя и изменение подготовки новых учётных записей.
+- [Set-Service](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/set-service?view=powershell-5.1) и [sc.exe config](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/sc-config) используются для изменения типа запуска и восстановления отложенного старта.
+- [Disable-ScheduledTask](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/disable-scheduledtask) и [Enable-ScheduledTask](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/enable-scheduledtask) управляют состоянием существующего задания.
+- [Microsoft, fsutil behavior](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-behavior) объясняет DisableDeleteNotify. Запрос не меняет состояние TRIM.
+- Инструкции по ручной проверке [Resizable BAR у NVIDIA](https://www.nvidia.com/en-us/geforce/news/geforce-rtx-30-series-resizable-bar-support/), [платформы Intel Arc](https://www.intel.com/content/www/us/en/support/articles/000091128/graphics.html) и [AMD Software](https://www.amd.com/en/resources/support-articles/faqs/DH3-020.html).
+- Управление оверлеями в [Steam](https://help.steampowered.com/en/faqs/view/3978-072C-18DF-FBF9) и [Discord](https://support.discord.com/hc/en-us/articles/217659737-Game-Overlay-101).

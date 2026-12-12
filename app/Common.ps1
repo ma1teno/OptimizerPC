@@ -247,6 +247,7 @@ function Get-RequirementProblem([string]$req, $hw) {
         'ethernet' { if (-not $hw.HasEthernet) { return (T 'Нет проводной сетевой карты' 'No wired network adapter') } }
         'gpuaudio' { if (-not $hw.HasGpuAudio) { return (T 'Звук через видеокарту не найден' 'No GPU audio device found') } }
         'desktop'  { if ($hw.IsLaptop) { return (T 'Не для ноутбуков' 'Not for laptops') } }
+        'startupbatch' { if (-not $script:startupChanges.Count) { return (T 'Сначала выбери записи в автозагрузке' 'Select startup entries first') } }
         'faxsvc' { if ($hw.Services -notcontains 'Fax') { return (T 'Служба отсутствует' 'Service unavailable') } }
         'mapsvc' { if ($hw.Services -notcontains 'MapsBroker') { return (T 'Служба отсутствует' 'Service unavailable') } }
         'mediasvc' { if ($hw.Services -notcontains 'WMPNetworkSvc') { return (T 'Служба отсутствует' 'Service unavailable') } }

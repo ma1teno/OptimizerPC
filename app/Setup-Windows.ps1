@@ -12,6 +12,7 @@ param([string]$SettingsFile = '', [string]$Lang = '', [string]$RunDir = '', [int
 if ($Lang) { $global:OptLang = $Lang }
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'Engine.ps1')
+. (Join-Path $PSScriptRoot 'StartupApps.ps1')
 . (Join-Path $PSScriptRoot 'Options.ps1')
 
 if (-not (Test-IsAdmin)) {
@@ -51,6 +52,7 @@ if ($SettingsFile -or $RunDir) {
         return
     }
     foreach ($key in @($S.Keys)) { $S[$key] = $false }
+    $script:startupChanges = $cfg.Startup
     $script:OptGameExecutable = [string]$cfg.GameExecutable
     foreach ($section in $cfg.Toggles, $cfg.Remove) {
         if (-not $section) { continue }
@@ -273,27 +275,9 @@ function Install-Programs {
 }
 
 # Удаление приложений Store: у всех пользователей и из образа, чтобы не вернулись у новых пользователей
+$script:removedOk = @()
 function Invoke-RemoveApps {
-    $prov = @(Get-AppxProvisionedPackage -Online -ErrorAction Ignore)
-    $removed = 0
-    foreach ($app in $R) {
-        $script:CurOpt = $app.Name
-        $found = $false
-        foreach ($pkgName in $app.Packages) {
-            foreach ($pkg in @(Get-AppxPackage -AllUsers -Name $pkgName -ErrorAction Ignore)) {
-                $found = $true
-                Add-UndoEntry @{ Type = 'appx'; Key = "appx|$($pkg.PackageFamilyName)"; Name = $pkg.Name; Family = $pkg.PackageFamilyName; Title = (Get-OptTitle $app) }
-                Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers
-            }
-            foreach ($pp in @($prov | Where-Object DisplayName -eq $pkgName)) {
-                $found = $true
-                Remove-AppxProvisionedPackage -Online -PackageName $pp.PackageName -AllUsers | Out-Null
-            }
-        }
-        if ($found) { Ok ((T 'Удалено: {0}' 'Removed: {0}') -f (Get-OptTitle $app)); $removed++ }
-    }
-    $script:CurOpt = $null
-    if (-not $removed) { Ok (T 'Нечего удалять' 'Nothing to remove') }
+    Invoke-PackageRemoval $R ($cfg.RemoveAllUsers -is [bool] -and $cfg.RemoveAllUsers)
 }
 
 # Перезапуск проводника — только в своём сеансе, чужие сеансы не трогаем
@@ -377,7 +361,8 @@ try {
     $prev = Read-JsonFile $OptAppliedFile
     $tg = [ordered]@{}
     foreach ($o in $Options | Where-Object Kind -ne 'Program') {
-        $now = if ($o.Kind -eq 'Remove') { $ran -contains 'RemoveApps' -and $S[$o.Name] } else { $ran -contains $o.Name }
+        $now = if ($o.Kind -eq 'Remove') { $script:removedOk -contains $o.Name } else { $ran -contains $o.Name }
+        if ($o.Name -eq 'StartupBatch' -or $o.Name -like 'Pause*') { continue }
         if ($now -and $o.Kind -eq 'Toggle' -and $script:Problems.Contains((Get-OptTitle $o))) { $now = $false }
         $was = $prev -and $prev.Toggles -and [bool]$prev.Toggles.($o.Name)
         $tg[$o.Name] = [bool]($now -or $was)

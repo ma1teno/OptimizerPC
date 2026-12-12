@@ -156,6 +156,8 @@ function Show-Maintenance {
                     if ($row.UsedBy) { $details += (T 'Используют ' 'Required by ') + $row.UsedBy }
                     Add-Line ($details -join '   /   ')
                     if ($row.Level -eq 'optional') {
+                        $manual = $Options | Where-Object Name -eq ("Manual" + $row.Id)
+                        if ($manual -and $row.Start -eq 'Auto' -and -not $row.UsedBy) { [void]$ui.List.Children.Add((New-OptionCard $manual)) }
                         $option = $Options | Where-Object Name -eq ("Pause" + $row.Id)
                         if ($option) { [void]$ui.List.Children.Add((New-OptionCard $option)) }
                     }

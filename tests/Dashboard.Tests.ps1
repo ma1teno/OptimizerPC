@@ -64,6 +64,13 @@ foreach ($language in 'ru','en') {
         $window.Content.UpdateLayout()
         Check "$language loads $section" ($ui.List.Children.Count -gt 0 -and $ui.CatTitle.Text -and $ui.Nav.SelectedIndex -eq [array]::IndexOf($navKeys,$section))
     }
+    Open-WorkspacePage 'advisor'
+    foreach ($tab in 'portable','compare','hardware','plan') {
+        $script:advisorTab = $tab
+        Show-Current
+        Check "$language loads advisor $tab" ($ui.List.Children.Count -gt 2)
+    }
+    Open-WorkspacePage 'tools'
     $ui.Search.Text = 'PcieLinkPower'
     Check "$language searches by option id" ($ui.List.Children.Count -eq 1)
     $ui.Search.Text = 'no-matching-option-3990'
@@ -128,6 +135,44 @@ Check 'cancel review keeps original selection' ($state.GamingTweaks -and $state.
 $script:confirmReview = $true
 Show-Plan
 Check 'done changes only reviewed options' (-not $state.GamingTweaks -and $state.CreateRestorePoint -and $ui.Summary.Text -match '1$')
+# Run the modal startup callbacks without an interactive desktop.
+function Start-Background($work,$done,$arg) {
+    $row = [pscustomobject]@{ Id=('a'*64); Kind='run'; Label='Sample'; Detail='HKCU'; Enabled=$true }
+    & $done @([pscustomobject]@{ Token=$arg; Data=@{Rows=@($row);Services=@()} })
+}
+function New-SubWindow {
+    $fake = [pscustomobject]@{ Content = $null }
+    $fake | Add-Member -MemberType ScriptMethod -Name ShowDialog -Value {
+        $script:startupSession.Checks[0].IsChecked = $true
+        return $true
+    }
+    return $fake
+}
+Set-QuickSelection @()
+Show-Startup
+$request = New-SetupRequest | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+Check 'staged startup changes reach setup JSON' ($request.Toggles.StartupBatch -and (Test-SetupSelection $request) -and $request.Startup.Count -eq 1 -and $request.Startup[0].Id -eq ('a'*64) -and $request.Startup[0].Enabled -eq $false)
+# Exercise the exact request and the confirmation boundary. Never launch an admin process.
+function New-SubWindow {
+    $fake = [pscustomobject]@{ Content = $null }
+    $fake | Add-Member -MemberType ScriptMethod -Name ShowDialog -Value {
+        $script:reviewText = $this.Content.Children[1].Content.Children[0].Text
+        return $script:confirmRequest
+    }
+    return $fake
+}
+function Save-Choice { }
+function Start-Run { $script:run = @{ Done=$false } }
+function Write-JsonFile($path,$obj) { $script:submitted = $obj }
+$script:confirmRequest = $false
+Invoke-SelectedPlan
+Check 'cancel confirmation blocks handoff' (-not $script:submitted -and $script:reviewText -match 'Sample')
+$script:confirmRequest = $true
+Invoke-SelectedPlan
+Check 'confirmed request hands off only the reviewed startup item' ($script:submitted.Startup.Count -eq 1 -and $script:submitted.Toggles.StartupBatch -and $script:run.SettingsPath)
+$script:run = $null
+Set-QuickSelection @()
+Check 'cleared batch sends no startup IDs' ((New-SetupRequest).Startup.Count -eq 0)
 function Save-Choice { }
 $window.Close()
 [Console]::WriteLine("passed: $global:TestPasses, failed: $global:TestFails")

@@ -43,13 +43,18 @@ function Get-HwInfo { [pscustomobject]@{ Vendors = @('intel'); Gpus = @(); IsLap
 function Enable-ComputerRestore { }
 function Get-ComputerRestorePoint { $global:FakePoints }
 function Checkpoint-Computer { if ($global:FakeRestoreCreates) { $global:FakePoints = @($global:FakePoints) + [pscustomobject]@{ SequenceNumber = @($global:FakePoints).Count + 1; Description = 'OptimizerPC' } } else { Write-Error 'restore off' } }
-function Get-AppxPackage { if ($Name -eq 'Clipchamp.Clipchamp' -or $args -contains 'Clipchamp.Clipchamp') { [pscustomobject]@{ Name = 'Clipchamp.Clipchamp'; PackageFullName = 'Clipchamp.Clipchamp_1.0_x64'; PackageFamilyName = 'Clipchamp.Clipchamp_yxz26nhyzhsrt' } } }
+function Get-AppxPackage { if ($args -notcontains '-Name' -or $args -contains 'Clipchamp.Clipchamp') { [pscustomobject]@{ Name = 'Clipchamp.Clipchamp'; PackageFullName = 'Clipchamp.Clipchamp_1.0_x64'; PackageFamilyName = 'Clipchamp.Clipchamp_yxz26nhyzhsrt' } } }
 function Remove-AppxPackage { [void]$global:FakeRemoved.Add('appx') }
 function Get-AppxProvisionedPackage { [pscustomobject]@{ DisplayName = 'Clipchamp.Clipchamp'; PackageName = 'Clipchamp.Clipchamp_1.0_neutral' } }
 function Remove-AppxProvisionedPackage { [void]$global:FakeRemoved.Add('prov') }
 function winget { [void]$global:FakeWinget.Add(($args -join ' ')); $global:LASTEXITCODE = $(if ($args[0] -eq 'list') { 1 } else { 0 }) }
 function Get-Command { [CmdletBinding()] param([Parameter(Position = 0)][string]$Name) if ($Name -eq 'winget') { 'winget' } else { Microsoft.PowerShell.Core\Get-Command @PSBoundParameters } }
 function Get-Process { }
+function Get-StartupApps { [pscustomobject]@{ Location='HKCU'; Name='test'; Command='launch'; Enabled=$true } }
+function Get-ScheduledTask { $global:MockTask }
+function Export-ScheduledTask { "<Task><Settings><Enabled>$($global:MockTask.State -ne 'Disabled')</Enabled></Settings><Label>Demo</Label></Task>" }
+function Disable-ScheduledTask { $global:MockTask.State = 'Disabled' }
+function Enable-ScheduledTask { $global:MockTask.State = 'Ready' }
 function Open-AsUser { }
 function Start-Transcript { }
 function Stop-Transcript { }
@@ -85,7 +90,7 @@ foreach ($o in $Options) {
     if ($o.Kind -eq 'Remove') { $remove[$o.Name] = ($o.Name -eq 'App_Clipchamp') }
 }
 $settings = Join-Path $work 'settings.json'
-[ordered]@{ Toggles = $toggles; Remove = $remove; Programs = @{ Steam = $true } } | ConvertTo-Json -Depth 4 | Set-Content $settings -Encoding UTF8
+[ordered]@{ Toggles = $toggles; Remove = $remove; RemoveAllUsers = $true; Programs = @{ Steam = $true } } | ConvertTo-Json -Depth 4 | Set-Content $settings -Encoding UTF8
 $snapLM = $global:FakeHKLM.TotalCount(); $snapU = $global:FakeHKU.TotalCount()
 
 # ---------- Настройка ----------
@@ -143,6 +148,26 @@ Check 'journal empty after undo' (@($journal3.Entries | Where-Object { $_ }).Cou
 $applied3 = Get-Content (Join-Path $work 'data\applied.json') -Raw | ConvertFrom-Json
 Check 'applied.json cleared for undone items' (-not $applied3.Toggles.GamingTweaks -and -not $applied3.Toggles.App_Clipchamp)
 Check 'store links page for removed app' (Test-Path (Join-Path $work 'desk\OptimizerPC\Вернуть приложения.html'))
+
+# GUI batch. All Windows actions here use fake registry, task and Appx commands.
+$global:MockTask = [pscustomobject]@{ TaskName='app'; TaskPath='\'; State='Ready'
+    Principal=@{UserId=$global:FakeSid;RunLevel='Limited';LogonType='Interactive'}
+    Actions=@(@{CimClass=@{CimClassName='MSFT_TaskExecAction'};Execute='C:\Games\Steam.exe'})
+    Triggers=@(@{CimClass=@{CimClassName='MSFT_TaskLogonTrigger'}}) }
+$global:FakeRemoved.Clear()
+foreach ($dirName in 'batch','undoBatch') { New-Item -ItemType Directory -Path (Join-Path $work $dirName) | Out-Null }
+$taskId = Get-StartupId @('task',$global:FakeSid,'\','app','<Task><Settings></Settings><Label>Demo</Label></Task>')
+$batch = @(
+    @{ Kind='run'; Id=(Get-StartupId @('run','HKCU','test','launch')); Enabled=$false }
+    @{ Kind='task'; Id=$taskId; Enabled=$false }
+)
+Write-JsonFile $settings @{ Toggles=@{StartupBatch=$true}; Startup=$batch; Remove=@{App_Clipchamp=$true} }
+& (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang en -RunDir (Join-Path $work 'batch') -GuiPid 0
+$batchJournal = Read-JsonFile (Join-Path $work 'data/undo.json')
+Check 'run and task changes recorded before write' ($batchJournal.Entries.Type -contains 'reg' -and $batchJournal.Entries.Type -contains 'logontask' -and $global:MockTask.State -eq 'Disabled')
+Check 'current account removal leaves image alone' ($global:FakeRemoved -contains 'appx' -and $global:FakeRemoved -notcontains 'prov')
+& (Join-Path $work 'Undo-Setup.ps1') -OnlyRun $batchJournal.History[0].Id -Lang en -RunDir (Join-Path $work 'undoBatch') -GuiPid 0
+Check 'per-run undo restores task and startup registry entry' ($global:MockTask.State -eq 'Ready' -and $global:FakeHKU.TotalCount() -eq $snapU)
 
 # Failed options must not be recorded as successfully applied.
 $global:FakeFailOption = $true

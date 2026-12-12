@@ -70,8 +70,11 @@ function Show-History {
     $check.Content = T 'Загружать новые версии автоматически при запуске' 'Download new versions automatically on startup'
     $check.Foreground = Brush '#DFE8FA'; $check.IsChecked = $script:autoFetch
     $check.Margin = Thick 0 0 0 10
-    $check.Add_Click({ param($control) $script:autoFetch = [bool]$control.IsChecked; Save-Pref; Start-UpdateCheck })
+    $check.Add_Click({ param($control) $script:autoFetch = [bool]$control.IsChecked; Save-Pref; if ($script:autoFetch) { Start-UpdateCheck } })
     [void]$ui.List.Children.Add($check)
+    if (-not $script:autoFetch -and -not $script:updateNote) {
+        Add-Line (T 'Без автозагрузки проверка GitHub запускается только по кнопке.' 'With automatic downloads off, GitHub is checked only on request.')
+    }
     Add-Line $script:updateNote
     Add-Actions @((New-OverviewButton (T 'Проверить' 'Check now') { Start-UpdateCheck; Show-History }),(New-OverviewButton 'GitHub Releases' { Start-Process 'https://github.com/ma1teno/OptimizerPC/releases' }))
     $j = Read-JsonFile $OptJournalFile

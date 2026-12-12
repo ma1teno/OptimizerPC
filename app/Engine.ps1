@@ -142,7 +142,7 @@ function Add-UndoEntry([hashtable]$e) {
     if ($e.Key) {
         $e.Key = $e.Key.ToLower()
         # Keep one pre-change value per run for reversible settings.
-        if ($script:RunKey -and $e.Type -in 'reg','power','scheme','pagefile','dns','nic','nicpm','svc') {
+        if ($script:RunKey -and $e.Type -in 'reg','power','scheme','pagefile','dns','nic','nicpm','svc','svcmode','logontask','appx') {
             if ($script:RunKeys.ContainsKey($e.Key)) { return }
             $script:RunKeys[$e.Key] = $true
         } elseif ($script:JournalKeys.ContainsKey($e.Key)) { return }
@@ -371,6 +371,8 @@ function Undo-Entry($e) {
                 if ($LASTEXITCODE -ne 0) { throw "powercfg /delete: $LASTEXITCODE" }
             }
         }
+        'logontask' { Restore-LauncherTask $e.Id }
+        'svcmode' { Restore-OptionalMode $e }
         'svc' { if ($e.WasRunning -and (Get-Service -Name $e.Name -ErrorAction Stop).Status -ne 'Running') { Start-Service -Name $e.Name -ErrorAction Stop } }
         'dns' {
             $a = Get-AdapterByGuid $e.Guid

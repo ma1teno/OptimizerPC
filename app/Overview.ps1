@@ -57,7 +57,7 @@ function Start-OverviewScan {
     if ($script:checkingOverview) { return }
     $script:checkingOverview = $true
     $script:overview = $null
-    if ($ui.Nav.SelectedIndex -eq 0 -and -not $ui.Search.Text) { Show-Overview }
+    if ((Test-Page 'overview') -or (Test-Page 'advisor')) { Show-Current }
     Start-Background {
         param($root, $lang, $arg)
         $global:OptLang = $lang
@@ -70,7 +70,7 @@ function Start-OverviewScan {
         param($res)
         $script:checkingOverview = $false
         $script:overview = $res | Select-Object -Last 1
-        if ($ui.Nav.SelectedIndex -eq 0 -and -not $ui.Search.Text) { Show-Overview }
+        if ((Test-Page 'overview') -or (Test-Page 'advisor')) { Show-Current }
     }
 }
 
@@ -173,6 +173,9 @@ function Show-Overview {
     $refresh = New-OverviewButton (T 'Обновить' 'Refresh') { Start-OverviewScan }
     $refresh.IsEnabled = -not $script:checkingOverview
     $refresh.Background = Brush '#2C4155'
+    if ($navKeys -contains 'advisor') {
+        [void]$bar.Children.Add((New-OverviewButton (T 'Подбор настроек' 'Setup advisor') { Open-WorkspacePage 'advisor' }))
+    }
     [void]$bar.Children.Add($refresh)
     [void]$sp.Children.Add($bar)
     [void]$ui.List.Children.Add($card)

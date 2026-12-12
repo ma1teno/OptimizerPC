@@ -25,6 +25,49 @@ try {
     . (Join-Path $App 'Maintenance.ps1')
     . (Join-Path $App 'Updates.ps1')
     . (Join-Path $App 'Measure.ps1')
+    # Advisor must distinguish measured issues from opt-in changes.
+    $finding = @{ GameOff=$true; PowerSaver=$true; MaxCpu=80; PageOff=$true; FreeGB=25; Commit=90; Audit=@{ PowerTools=@('ParkControl'); Edge=$true; AutoServices=@('Fax'); Advertising=1 } }
+    $choices = @(Get-AdviceOptions $finding @{RamGB=16} @{} @{})
+    Check 'power manager suppresses power changes' ($choices.Key -notcontains 'FixPowerSaver' -and $choices.Key -notcontains 'RestoreCpuCeiling')
+    Check 'only detected safe fixes automatic' ((@($choices | Where-Object Automatic).Key -join ',') -eq 'GamingTweaks,AutomaticPagefile')
+    Check 'service and privacy suggestions opt-in' ($choices.Key -contains 'ManualFax' -and $choices.Key -contains 'AdIdentifierOff' -and $choices.Key -contains 'SleepEdgeTabs')
+    $choices = @(Get-AdviceOptions @{ MaxCpu=80; GameOff=$true } @{IsLaptop=$true} @{GamingTweaks=$true} @{})
+    Check 'no laptop overrule or duplicate' ($choices.Count -eq 0)
+    $delta = @(Get-ChangedSettings @{Toggles=@{NoAudioDucking=$true; DisableMemoryIntegrity=$true; SleepEdgeTabs=$true}} @{NoAudioDucking=$false; DisableMemoryIntegrity=$false} @{})
+    Check 'drift requires observed supported setting' ($delta.Count -eq 1 -and $delta[0] -eq 'NoAudioDucking')
+    Check 'TRIM signal parses localized messages' ((Get-TrimState @('NTFS DisableDeleteNotify = 0 (Disabled)')) -eq $true -and (Get-TrimState 'NTFS DisableDeleteNotify = 1') -eq $false -and $null -eq (Get-TrimState 'ReFS DisableDeleteNotify = 0'))
+    $snapshot = New-ComparisonPoint @{ Captured='time'; Available=4; Startup=3; Audit=@{ Processes=80; AutoServices=@('Fax') } }
+    Check 'snapshot keeps scan timestamp and counts only' ($snapshot.Time -eq 'time' -and $snapshot.AutoServices -eq 1 -and $snapshot.Processes -eq 80)
+    $portable = New-PortablePlan @{Steam=$true; GamingTweaks=$true; GameGpuPreference=$true; StartupBatch=$true; PauseFax=$true} @{}
+    $json = $portable | ConvertTo-Json -Depth 5
+    $loaded = Read-PortablePlan ($json | ConvertFrom-Json) @{}
+    Check 'portable plan only saves portable choices' ($loaded.Summary.Total -eq 2 -and $loaded.Summary.Install -eq 1 -and $json -notmatch 'StartupBatch|GameGpuPreference|PauseFax')
+    $legacyChoice = Read-PortablePlan ('{"Choice":{"Unknown":true,"DisableMemoryIntegrity":true,"PcieLinkPower":true,"Steam":true},"GameExecutable":"ignored"}' | ConvertFrom-Json) @{PcieLinkPower='unavailable'}
+    Check 'import filters sensitive, unknown and incompatible' ($legacyChoice.Summary.Total -eq 1 -and $legacyChoice.Skipped.Count -eq 3)
+    foreach ($bad in '{"Choice":{"Steam":"true"}}','{"Choice":{"UltimatePowerPlan":true,"FixPowerSaver":true}}','{"App":"other","Choice":{"Steam":true}}') {
+        $blocked = $false
+        try { $null = Read-PortablePlan ($bad | ConvertFrom-Json) @{} } catch { $blocked = $true }
+        Check 'invalid plans rejected before mutation' $blocked
+    }
+    $opt = $Options | Where-Object Name -eq App_Clipchamp
+    $package = [pscustomobject]@{Name='Clipchamp.Clipchamp'; PackageFullName='Clip_1'; NonRemovable=$false}
+    Check 'catalog match removable by itself' (-not (Get-RemovalBlock $opt @($package)))
+    Check 'dependent app blocks removal' ((Get-RemovalBlock $opt @($package,@{Name='other';Dependencies=@(@{Name=$package.Name})})) -match 'other')
+    $package.NonRemovable = $true
+    Check 'protected app blocked' ([bool](Get-RemovalBlock $opt @($package)))
+    Check 'incompatible service modes rejected' (@(Get-PlanConflict @{ManualFax=$true;PauseFax=$true}).Count -eq 1)
+    Check 'overlapping privacy changes rejected' (@(Get-PlanConflict @{PrivacyTweaks=$true;AdIdentifierOff=$true}).Count -eq 1)
+    $task = @{ TaskName='sample'; TaskPath='\'; Principal=@{UserId='user';RunLevel='Limited';LogonType='Interactive'}
+        Actions=@(@{CimClass=@{CimClassName='MSFT_TaskExecAction'};Execute='C:\Games\Steam.exe'})
+        Triggers=@(@{CimClass=@{CimClassName='MSFT_TaskLogonTrigger'}}) }
+    Check 'known interactive logon task eligible' (Test-LauncherTask $task 'user')
+    Check 'task owned by different user excluded' (-not (Test-LauncherTask $task 'other'))
+    $task.Principal.RunLevel = 'Highest'
+    Check 'elevated task excluded' (-not (Test-LauncherTask $task 'user'))
+    $task.Principal.RunLevel = 'Limited'; $task.TaskPath='\Microsoft\Windows\'
+    Check 'system task excluded' (-not (Test-LauncherTask $task 'user'))
+    Check 'cannot enable unknown task from plan' (-not (Test-StartupBatch @(@{Id=('0'*64);Kind='task';Enabled=$true})))
+    Check 'startup plan without entries rejected' (-not (Test-SetupSelection ('{"Toggles":{"StartupBatch":true}}' | ConvertFrom-Json)))
     Check 'automatic fixes respect low storage and battery' (@(Get-QuickFixes @{ FreeGB=9; PageOff=$true; PowerSaver=$true; OnBattery=$true }).Count -eq 0)
     Check 'missing disk signal skips paging' (@(Get-QuickFixes @{PageOff=$true}).Count -eq 0)
     Check 'power plan conflict' (@(Get-PlanConflict @{ FixPowerSaver=$true; UltimatePowerPlan=$true }).Count -eq 1)
@@ -232,6 +275,38 @@ try {
     $threw = $false; try { Get-FrameTimeSummary $csv } catch { $threw = $true }
     Check 'multiple swap chains in same process rejected' $threw
 
+    & {
+        . (Join-Path $App 'StartupApps.ps1')
+        function Get-SessionUser { [pscustomobject]@{ Sid='user'; IsOther=$false } }
+        function Get-StartupApps { [pscustomobject]@{ Location='HKCU'; Name='test'; Command='launch'; Enabled=$true } }
+        $appRow = @(Get-AppStartupRows)[0]
+        $script:CurOpt = 'StartupBatch'
+        $batch = @([pscustomobject]@{ Kind='run'; Id=$appRow.Id; Enabled=$false })
+        $Error.Clear()
+        Invoke-StartupBatch $batch
+        $approved = $StartupLocations[0].Approved
+        Check 'startup changes use existing journal' (-not (Test-StartupEnabled $approved 'test') -and @($script:Journal | Where-Object Opt -eq 'StartupBatch').Count -eq 1)
+        Undo-TestOption 'StartupBatch'
+        Check 'startup undo restores absence of original value' ($null -eq (Get-RegValue $approved 'test'))
+        $batch[0].Id = 'a' * 64
+        $rejected = $false
+        try { Invoke-StartupBatch $batch } catch { $rejected = $true }
+        Check 'entry replaced after selection is rejected' $rejected
+        $script:CurOpt = 'ManualFax'
+        $script:fakeMode = 'Automatic'
+        function Get-Service { [pscustomobject]@{ StartType=$script:fakeMode; DependentServices=@() } }
+        function Set-Service { param($Name,$StartupType) $script:fakeMode = $StartupType }
+        $Error.Clear()
+        Set-OptionalManual 'Fax'
+        Check 'optional service mode journalled' ($script:fakeMode -eq 'Manual' -and @($script:Journal | Where-Object Type -eq 'svcmode').Count -eq 1)
+        $rejected = $false
+        try { Set-OptionalManual 'Other' } catch { $rejected = $true }
+        Check 'service scope is restricted' $rejected
+        function Set-AutomaticMode($serviceName,$delayed) { $script:fakeMode = 'Automatic' }
+        Undo-TestOption 'ManualFax'
+        Check 'manual service undo restores automatic' ($script:fakeMode -eq 'Automatic')
+        $script:CurOpt = $null
+    }
     $script:PersistBeforeChange = $true
     $script:CurOpt = 'SleepEdgeTabs'
     $savedPath = $OptJournalFile

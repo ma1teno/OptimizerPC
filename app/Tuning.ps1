@@ -13,6 +13,7 @@ function Test-SetupSelection($selection) {
             if ($prop.Value) { $known++ }
         }
     }
+    if ($selection.Toggles.StartupBatch -and -not (Test-StartupBatch $selection.Startup)) { return $false }
     return ($known -gt 0)
 }
 
@@ -24,12 +25,13 @@ function Get-QuickFixes($scan) {
     # Never infer a problem from an unreadable or missing value.
     if ($scan.GameOff) { 'GamingTweaks' }
     if ($scan.WindowOff -and $scan.Build -ge 22621) { 'WindowedOptimizations' }
-    if ($scan.PowerSaver -and -not $scan.OnBattery) { 'FixPowerSaver' }
+    if ($scan.PowerSaver -and -not $scan.OnBattery -and -not $scan.Audit.PowerTools.Count) { 'FixPowerSaver' }
     if ($scan.PageOff -and $scan.FreeGB -ge 10) { 'AutomaticPagefile' }
 }
 
 function Get-TuningSnapshot {
     $data = [ordered]@{
+        Captured = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
         GameOff = (Get-RegValue 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled') -eq 0
         WindowOff = [string](Get-RegValue 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences' 'DirectXUserGlobalSettings') -match '(^|;)\s*SwapEffectUpgradeEnable=0(;|$)'
         PowerSaver = (Get-ActiveScheme) -eq 'a1841308-3541-4fab-bc81-f71556f20b4a'
@@ -65,6 +67,7 @@ function Get-TuningSnapshot {
     $data.Build = [int](Get-RegValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' 'CurrentBuild')
     $data.Recorders = @(Get-Process -Name 'obs64','obs32','NVIDIA Overlay','GameBar','GameBarFTServer','RTSS','Discord','Medal','Overwolf','RadeonSoftware','steamwebhelper' -ErrorAction Ignore |
         ForEach-Object ProcessName | Sort-Object -Unique)
+    $data.Audit = Get-LocalAudit
     return [pscustomobject]$data
 }
 
@@ -108,6 +111,14 @@ function Get-SelectionSummary($values, $unavailable) {
 }
 
 function Get-PlanConflict($values) {
+    foreach ($service in 'Fax','MapsBroker','WMPNetworkSvc') {
+        if ($values["Manual$service"] -and $values["Pause$service"]) {
+            T "Выбери одно действие для $service." "Choose one action for $service."
+        }
+    }
+    if ($values.PrivacyTweaks -and ($values.AdIdentifierOff -or $values.HideWindowsTips)) {
+        T '«Приватность и реклама» уже включает рекламный идентификатор и подсказки. Выбери общий пункт или отдельные.' 'Privacy and ads already includes advertising ID and tips. Choose the bundle or the individual settings.'
+    }
     if ($values.FixPowerSaver -and $values.UltimatePowerPlan) {
         T 'Выбери только одну схему питания в разделе игр.' 'Choose only one power plan under Gaming.'
     }
@@ -119,7 +130,7 @@ function Get-PlanConflict($values) {
 function Get-SmartAdvice($scan) {
     if ($scan.GameOff) { T 'Игровой режим выключен. Windows сможет отдавать приоритет игре.' 'Game Mode is off. Let Windows prioritize games.' }
     if ($scan.WindowOff -and $scan.Build -ge 22621) { T 'Включить современный вывод кадров для совместимых оконных игр DX10/11.' 'Enable modern presentation for compatible DX10/11 windowed games.' }
-    if ($scan.PowerSaver -and -not $scan.OnBattery) { T 'Перейти с экономии энергии на сбалансированное питание.' 'Switch from Power saver to Balanced.' }
+    if ($scan.PowerSaver -and -not $scan.OnBattery -and -not $scan.Audit.PowerTools.Count) { T 'Перейти с экономии энергии на сбалансированное питание.' 'Switch from Power saver to Balanced.' }
     if ($scan.PageOff -and $scan.FreeGB -ge 10) { T 'Подкачка выключена. Дать Windows управлять ею для запаса виртуальной памяти.' 'Paging is off. Allow Windows to manage the page file for more commit headroom.' }
 }
 

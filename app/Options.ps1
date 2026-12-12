@@ -38,6 +38,8 @@ function Add-Opt {
 }
 
 . (Join-Path $PSScriptRoot 'Tuning.ps1')
+. (Join-Path $PSScriptRoot 'Operations.ps1')
+. (Join-Path $PSScriptRoot 'Planner.ps1')
 
 $AdvKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 
@@ -733,6 +735,12 @@ function Add-App([string]$Name, [string[]]$Packages, [bool]$Default, [string]$Ru
     })
 }
 
+Add-App Journal 'Microsoft.MicrosoftJournal' $false 'Журнал' 'Journal' 'Рукописные заметки. Предварительно сохрани документы.' 'Handwritten notes. Back up your documents first.'
+Add-App Recorder 'Microsoft.WindowsSoundRecorder' $false 'Звукозапись' 'Sound Recorder' 'Встроенное приложение записи. Сохрани записи заранее.' 'Built-in recorder. Back up recordings first.'
+Add-App Music 'Microsoft.ZuneMusic' $false 'Медиаплеер' 'Media Player' 'Для открытия музыки и видео понадобится другой плеер.' 'Choose a different player for music and video.'
+Add-App Movies 'Microsoft.ZuneVideo' $false 'Кино и ТВ' 'Movies & TV' 'Проверь доступ к купленным фильмам.' 'Review access to your purchased movies first.'
+Add-App Phone 'Microsoft.YourPhone' $false 'Связь с телефоном' 'Phone Link' 'Пропадут синхронизация уведомлений и звонки с телефона.' 'Phone notification sync and calling will be unavailable.'
+Add-App Clock 'Microsoft.WindowsAlarms' $false 'Часы' 'Clock' 'Пропадут будильники, таймеры и сеансы фокусировки.' 'Alarms, timers and focus sessions will be unavailable.'
 Add-App Clipchamp     'Clipchamp.Clipchamp'                       $true 'Clipchamp' 'Clipchamp' 'Видеоредактор' 'Video editor'
 Add-App News          'Microsoft.BingNews'                        $true 'Новости' 'News' 'Новости Microsoft Start' 'Microsoft Start news'
 Add-App Weather       'Microsoft.BingWeather'                     $true 'Погода' 'Weather' 'Приложение «Погода»' 'Weather app'
@@ -849,5 +857,5 @@ function Get-OptPreset($o, [string]$preset, $hw) {
 function Test-OptApplied($o) {
     if ($o.Kind -eq 'Remove') { return (-not (Test-AppxPresent $o.Packages)) }
     if (-not $o.Test) { return $null }
-    try { return [bool](& $o.Test) } catch { Skip-LastError; return $false }
+    try { return [bool](& $o.Test) } catch { Skip-LastError; return $null }
 }

@@ -2,12 +2,7 @@
 #  АВТОЗАГРУЗКА — то же, что вкладка «Автозагрузка» в диспетчере задач.
 #  Включение/выключение пишется туда же, где его хранит Windows
 #  (Explorer\StartupApproved), поэтому диспетчер задач видит те же галочки.
-#  Без параметров — только объявляет функции (подключается в окно).
-#  С параметрами — меняет одну запись (так запускается с правами
-#  администратора для записей «для всех пользователей»).
-# ==================================================================
-
-param([string]$Location = '', [string]$NameB64 = '', [int]$Enable = 1)
+#  Изменения проходят через общий план и журнал отката.
 
 $StartupLocations = @(
     @{ Id = 'HKCU';   Kind = 'reg';    Run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run';                  Approved = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';           Admin = $false }
@@ -49,7 +44,7 @@ function Get-StartupApps {
     return @($list | Sort-Object Name)
 }
 
-function Set-StartupApp([string]$locationId, [string]$name, [bool]$enable) {
+function Set-StartupApp([string]$locationId, [string]$name, [bool]$enable, [switch]$Record) {
     $loc = $StartupLocations | Where-Object { $_.Id -eq $locationId } | Select-Object -First 1
     if (-not $loc) { throw "Unknown location: $locationId" }
     $bytes = New-Object byte[] 12
@@ -58,17 +53,8 @@ function Set-StartupApp([string]$locationId, [string]$name, [bool]$enable) {
         $bytes[0] = 3
         [BitConverter]::GetBytes([DateTime]::UtcNow.ToFileTimeUtc()).CopyTo($bytes, 4)   # когда выключено — как в диспетчере задач
     }
+    if ($Record) { Save-RegState $loc.Approved $name }
     $p = Split-RegPath $loc.Approved
     $k = $p.Root.CreateSubKey($p.Sub)
     try { $k.SetValue($name, $bytes, [Microsoft.Win32.RegistryValueKind]::Binary) } finally { $k.Close() }
-}
-
-# Вызов с параметрами (из окна, с правами администратора)
-if ($Location) {
-    . (Join-Path $PSScriptRoot 'Common.ps1')
-    try {
-        $name = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($NameB64))
-        Set-StartupApp $Location $name ([bool]$Enable)
-        exit 0
-    } catch { exit 1 }
 }

@@ -32,6 +32,7 @@ try {
 . (Join-Path $root 'Performance-GUI.ps1')
 . (Join-Path $root 'Appearance.ps1')
 . (Join-Path $root 'Overview.ps1')
+. (Join-Path $root 'Advisor.ps1')
 . (Join-Path $root 'Studio.ps1')
 . (Join-Path $root 'Utilities.ps1')
 . (Join-Path $root 'Updates.ps1')
@@ -458,17 +459,18 @@ function Start-Background([scriptblock]$work, [scriptblock]$done, $arg = $null) 
 $state = @{}
 $problem = @{}
 $script:applied = @{}       # пункт -> уже применён (бейдж «уже так»)
-$script:appxPresent = $null # приложение Store -> установлено ли
+$script:appxProblems = @{}
+$script:removeAllUsers = $false
 function Update-Problems {
     foreach ($o in $Options) {
         $problem[$o.Name] = if ($o.Requires) { Get-RequirementProblem $o.Requires $hw } else { $null }
-        if ($o.Kind -eq 'Remove' -and $script:appxPresent -and -not $script:appxPresent[$o.Name]) { $problem[$o.Name] = T 'Не установлено' 'Not installed' }
+        if ($o.Kind -eq 'Remove' -and $script:appxProblems) { $problem[$o.Name] = $script:appxProblems[$o.Name] }
     }
 }
 Update-Problems
 foreach ($o in $Options) { $state[$o.Name] = Get-OptDefault $o $hw }
 $saved = Read-JsonFile $choiceFile
-if ($saved) { foreach ($prop in $saved.PSObject.Properties) { if ($prop.Name -notlike 'Pause*' -and $prop.Value -is [bool] -and $state.ContainsKey($prop.Name) -and -not $problem[$prop.Name]) { $state[$prop.Name] = [bool]$prop.Value } } }
+if ($saved) { foreach ($prop in $saved.PSObject.Properties) { if ($prop.Name -notlike 'App_*' -and $prop.Name -ne 'StartupBatch' -and $prop.Name -notlike 'Pause*' -and $prop.Value -is [bool] -and $state.ContainsKey($prop.Name) -and -not $problem[$prop.Name]) { $state[$prop.Name] = [bool]$prop.Value } } }
 
 function Save-Choice { try { Write-JsonFile $choiceFile $state } catch { $null = $_ } }
 function Save-Pref { try { Write-JsonFile $prefFile @{ Lang = $global:OptLang; AutoFetch = $script:autoFetch; GameExecutable = $script:OptGameExecutable; Theme = $script:themeName; Rain = $script:rainEnabled } } catch { $null = $_ } }
@@ -546,13 +548,14 @@ function New-DialogGrid([string]$intro, [switch]$WithButtons) {
     return @{ Grid = $grid; Panel = $sv.Content }
 }
 
-$navKeys = @('overview','monitor','frames','internet','maintenance','history') + @($Categories | ForEach-Object Key) + 'tools'
+$navKeys = @('overview','advisor','monitor','frames','internet','maintenance','history') + @($Categories | ForEach-Object Key) + 'tools'
 $navNames = @{
+    advisor = @('Подбор настроек','Setup advisor')
     overview = @('Обзор','Overview'); monitor = @('Мониторинг','Monitor'); frames = @('Замер FPS','Frame capture')
     internet = @('Проверка сети','Network tests'); maintenance = @('Фон и очистка','Apps & cleanup')
     history = @('История и откат','History & undo'); tools = @('Инструменты','Tools')
 }
-$navIcons = @(0xE80F,0xE9D9,0xE7FC,0xE968,0xE74D,0xE81C,0xECAA,0xE7F8,0xE7FC,0xE767,0xE77B,0xE74D,0xE770,0xE90F)
+$navIcons = @(0xE80F,0xE713,0xE9D9,0xE7FC,0xE968,0xE74D,0xE81C,0xECAA,0xE7F8,0xE7FC,0xE767,0xE77B,0xE74D,0xE770,0xE90F)
 
 function Update-Summary {
     $avail = @($Options | Where-Object { -not $problem[$_.Name] })
@@ -566,7 +569,7 @@ function Update-Summary {
         if ($navNames[$key]) {
             $item.Children[1].Text = T $navNames[$key][0] $navNames[$key][1]
         } else {
-            $item.Children[1].Text = if ($key -eq 'games') { T 'Игры и графика' 'Games & graphics' } else { Get-CatTitle $key }
+            $item.Children[1].Text = if ($key -eq 'games') { T 'Игры и графика' 'Games & graphics' } elseif ($key -eq 'apps') { T 'Удаление ПО' 'Remove apps' } else { Get-CatTitle $key }
             $count = @($avail | Where-Object { $_.Cat -eq $key -and $state[$_.Name] }).Count
             $item.Children[2].Text = if ($count) { "$count" } else { '' }
         }
@@ -624,11 +627,26 @@ function Show-Category([string]$key) {
     if ($key -eq 'games') { [void]$ui.List.Children.Add((New-PerformanceControls)) }
     $hintText = switch ($key) {
         'programs' { T 'Отметь, что поставить. Всё скачивается с официальных источников через winget (встроен в Windows 11).' 'Pick what to install. Everything comes from official sources via winget (built into Windows 11).' }
-        'apps'     { T 'Приложения удаляются у всех пользователей и из образа Windows, чтобы не вернулись. Xbox и Microsoft Store не трогаются. Вернуть: Инструменты → «Откатить настройку» или из Store.' 'Apps are removed for all users and from the Windows image so they do not come back. Xbox and the Microsoft Store are kept. To restore: Tools → "Undo setup" or the Store.' }
+        'apps'     { T 'Удаление может стереть данные. Сохрани их заранее. Откат даёт ссылки на Store, данные и подготовку для новых учётных записей не возвращает.' 'Back up app data first. Undo provides Store links only. It cannot restore data or provisioning for new accounts.' }
         default    { $null }
     }
     if ($hintText) { $hint = New-Text $hintText 13 '#A2B0C7'; $hint.Margin = Thick 0 0 0 10; [void]$ui.List.Children.Add($hint) }
-    if ($key -eq 'programs') {
+    if ($key -eq 'apps') {
+        $scope = New-Object Windows.Controls.CheckBox
+        $scope.Content = T 'Также удалить для остальных и будущих пользователей' 'Also remove for other and future users'
+        $scope.Foreground = Brush '#F2C14E'
+        $scope.IsChecked = $script:removeAllUsers
+        $scope.Add_Click({ param($c) $script:removeAllUsers = [bool]$c.IsChecked })
+        [void]$ui.List.Children.Add($scope)
+        $items = @($Options | Where-Object Kind -eq 'Remove')
+        $available = @($items | Where-Object { -not $problem[$_.Name] })
+        foreach ($group in $available | Group-Object { Get-AppGroup $_.Name }) {
+            [void]$ui.List.Children.Add((New-GroupHeader ($group.Name + ' / ' + $group.Count)))
+            foreach ($o in $group.Group) { [void]$ui.List.Children.Add((New-OptionCard $o)) }
+        }
+        [void]$ui.List.Children.Add((New-GroupHeader (T 'Не установлено или заблокировано' 'Absent or blocked')))
+        foreach ($o in $items | Where-Object { $problem[$_.Name] }) { [void]$ui.List.Children.Add((New-OptionCard $o)) }
+    } elseif ($key -eq 'programs') {
         foreach ($g in $ProgramGroups) {
             [void]$ui.List.Children.Add((New-GroupHeader $(if ($global:OptLang -eq 'en') { $g.En } else { $g.Ru })))
             foreach ($o in @($Options | Where-Object { $_.Kind -eq 'Program' -and $_.Group -eq $g.Key })) { [void]$ui.List.Children.Add((New-OptionCard $o)) }
@@ -664,6 +682,9 @@ function New-PlanReview {
         if (-not $items.Count) { continue }
         [void]$d.Panel.Children.Add((New-GroupHeader (Get-CatTitle $category.Key)))
         foreach ($o in $items) {
+            if ($o.Name -eq 'StartupBatch') {
+                foreach ($entry in $script:startupChanges) { [void]$d.Panel.Children.Add((New-Text $entry.Label 13 '#A8B1C4')) }
+            }
             if ($o.Name -eq 'GameGpuPreference') { [void]$d.Panel.Children.Add((New-Text $script:OptGameExecutable 13 '#9BC1F4')) }
             $card = New-OptionCard $o -Review
             $checks += $card.Child.Children[1]
@@ -761,6 +782,10 @@ function Complete-Run($ev) {
     $ui.RunBar.Value = $ui.RunBar.Maximum
     $ui.RunSub.Text = ''
     foreach ($opt in $Options | Where-Object Name -like 'Pause*') { $state[$opt.Name] = $false }
+    $script:removeAllUsers = $false
+    $script:startupChanges = @()
+    $state.StartupBatch = $false
+    Update-Problems
     if ($ev) {
         $r.Report = [string]$ev.report; $r.ReportDir = [string]$ev.dir; $r.Restart = [bool]$ev.restart
         $manual = @($ev.manual | Where-Object { $_ }).Count
@@ -868,21 +893,26 @@ function Start-StateCheck {
         $global:OptLang = $lang
         . (Join-Path $root 'Common.ps1')
         . (Join-Path $root 'Options.ps1')
-        $applied = @{}; $present = @{}
+        $applied = @{}; $blocked = @{}
+        $packages = @()
+        try { $packages = @(Get-AppxPackage -ErrorAction Stop) } catch { $packages = $null }
         foreach ($o in $Options) {
-            if ($o.Kind -eq 'Remove') { $present[$o.Name] = Test-AppxPresent $o.Packages; continue }
+            if ($o.Kind -eq 'Remove') {
+                $blocked[$o.Name] = if ($null -eq $packages) { T 'Проверка недоступна' 'Scan unavailable' } else { Get-RemovalBlock $o $packages }
+                continue
+            }
             if ($o.Kind -eq 'Program' -or $o.TestNeedsAdmin) { continue }
             $v = Test-OptApplied $o
             if ($null -ne $v) { $applied[$o.Name] = $v }
         }
-        [pscustomobject]@{ Applied = $applied; Present = $present }
+        [pscustomobject]@{ Applied = $applied; Blocked = $blocked }
     } {
         param($res)
         $r = $res | Select-Object -First 1
         if (-not $r) { return }
         $script:applied = $r.Applied
         $script:applied.GameGpuPreference = [bool]$script:OptGameExecutable -and (Test-GameGpuPreference $script:OptGameExecutable)
-        $script:appxPresent = $r.Present
+        $script:appxProblems = $r.Blocked
         Update-Problems
         foreach ($o in $Options) { if ($problem[$o.Name]) { $state[$o.Name] = $false } }
         if ($ui.MainPanel.Visibility -eq 'Visible') { Show-Current }
@@ -943,48 +973,80 @@ function Show-Diagnostics {
     $script:diagPanel = $null
 }
 
+function New-StartupCheck($label,$detail,$tag,$selected,$allowed) {
+    $check = New-Object Windows.Controls.CheckBox
+    $check.Tag = $tag
+    $check.Margin = Thick 0 4 0 10
+    $check.IsEnabled = [bool]$allowed
+    $check.IsChecked = $allowed -and $selected
+    $sp = New-Object Windows.Controls.StackPanel
+    [void]$sp.Children.Add((New-Text $label 14 '#E8EAF0' 'SemiBold'))
+    $text = New-Text $detail 12 '#A8B1C4'
+    $text.TextTrimming = 'CharacterEllipsis'; $text.TextWrapping = 'NoWrap'
+    $text.ToolTip = $detail
+    [void]$sp.Children.Add($text)
+    $check.Content = $sp
+    return $check
+}
+
 function Show-Startup {
-    $w = New-SubWindow (T 'Автозагрузка' 'Startup apps') 760 640
-    $d = New-DialogGrid (T 'Что запускается вместе с Windows. Выключенное не удаляется — просто не стартует само. То же, что в диспетчере задач.' 'What starts with Windows. Disabled items are not removed, they just do not start by themselves. Same as in Task Manager.')
+    $w = New-SubWindow (T 'Автозагрузка' 'Startup') 790 675
+    $d = New-DialogGrid (T 'Отметь нужные изменения. Они попадут в план и выполнятся только после подтверждения. Системные задачи и службы защиты сюда не входят.' 'Select changes to stage in the plan. Confirm the plan separately to apply. System tasks and security services are excluded.') -WithButtons
     $w.Content = $d.Grid
-    $apps = @(Get-StartupApps)
-    if (-not $apps) { [void]$d.Panel.Children.Add((New-Text (T 'Вместе с Windows ничего не запускается.' 'Nothing starts with Windows.') 14 '#A2B0C7')) }
-    foreach ($a in $apps) {
-        $card = New-Card
-        $g = New-TwoColumns
-        $sp = New-Object System.Windows.Controls.StackPanel
-        $head = New-Object System.Windows.Controls.WrapPanel
-        [void]$head.Children.Add((New-Text ([IO.Path]::GetFileNameWithoutExtension($a.Name)) 15 '#E8EAF0' 'SemiBold'))
-        if ($a.Admin) { [void]$head.Children.Add((New-Badge (T 'для всех пользователей' 'all users') '#2A2F3B' '#A3A9B8')) }
-        [void]$sp.Children.Add($head)
-        $cmd = New-Text $a.Command 12 '#5D6375'
-        $cmd.TextWrapping = [System.Windows.TextWrapping]::NoWrap; $cmd.TextTrimming = [System.Windows.TextTrimming]::CharacterEllipsis
-        $cmd.Margin = Thick 0 3 24 0; $cmd.ToolTip = $a.Command
-        [void]$sp.Children.Add($cmd)
-        [System.Windows.Controls.Grid]::SetColumn($sp, 0)
-        $cb = New-Object System.Windows.Controls.CheckBox
-        $cb.Style = $window.FindResource('Toggle'); $cb.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-        $cb.IsChecked = [bool]$a.Enabled; $cb.Tag = $a
-        $cb.Add_Click({ param($s)
-            $item = $s.Tag; $want = [bool]$s.IsChecked
-            try {
-                if ($item.Admin) {
-                    # Запись «для всех пользователей» — через отдельный процесс с правами администратора
-                    $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($item.Name))
-                    $argLine = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $root 'StartupApps.ps1')`" -Location $($item.Location) -NameB64 $b64 -Enable $([int]$want)"
-                    Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList $argLine -Wait -ErrorAction Stop
-                } else { Set-StartupApp $item.Location $item.Name $want }
-            } catch { $null = $_ }
-            # Показываем то, что реально записалось
-            $loc = $StartupLocations | Where-Object { $_.Id -eq $item.Location } | Select-Object -First 1
-            $s.IsChecked = Test-StartupEnabled $loc.Approved $item.Name
-        })
-        [System.Windows.Controls.Grid]::SetColumn($cb, 1)
-        [void]$g.Children.Add($sp); [void]$g.Children.Add($cb)
-        $card.Child = $g
-        [void]$d.Panel.Children.Add($card)
+    [void]$d.Panel.Children.Add((New-Text (T 'Читаю записи…' 'Loading entries…') 14 '#A8B1C4'))
+    $button = New-OverviewButton (T 'Обновить план' 'Update plan') { param($control) [Windows.Window]::GetWindow($control).DialogResult = $true } $true
+    $button.IsEnabled = $false
+    $button.HorizontalAlignment = 'Right'
+    [Windows.Controls.Grid]::SetRow($button,2)
+    [void]$d.Grid.Children.Add($button)
+    $session = @{ Token=[guid]::NewGuid().ToString(); Panel=$d.Panel; Button=$button; Checks=@() }
+    $script:startupSession = $session
+    Start-Background {
+        param($root,$lang,$arg)
+        $global:OptLang = $lang
+        . (Join-Path $root 'Common.ps1')
+        . (Join-Path $root 'StartupApps.ps1')
+        . (Join-Path $root 'Options.ps1')
+        [pscustomobject]@{ Data=(Get-StartupReview); Token=$arg }
+    } {
+        param($res)
+        $result = $res | Select-Object -Last 1
+        $view = $script:startupSession
+        if (-not $view -or $view.Token -ne $result.Token) { return }
+        $view.Panel.Children.Clear()
+        foreach ($kind in 'run','task') {
+            $title = if ($kind -eq 'run') { T 'Программы и папки запуска' 'Programs and startup folders' } else { T 'Задания при входе · игровые клиенты и чат' 'Logon tasks · game clients and chat' }
+            [void]$view.Panel.Children.Add((New-GroupHeader $title))
+            $rows = @($result.Data.Rows | Where-Object Kind -eq $kind)
+            if (-not $rows.Count) { [void]$view.Panel.Children.Add((New-Text (T 'Нет подходящих записей.' 'No eligible entries.') 13 '#A8B1C4')) }
+            foreach ($row in $rows) {
+                $action = if ($row.Enabled) { T 'Отключить' 'Disable' } elseif ($kind -eq 'task') { T 'Отключено · возврат через историю' 'Disabled · restore via history' } else { T 'Включить' 'Enable' }
+                $tag = [pscustomobject]@{ Kind=$kind; Id=$row.Id; Enabled=(-not $row.Enabled); Label="$action  /  $($row.Label)" }
+                $checked = $state.StartupBatch -and $script:startupChanges.Id -contains $row.Id
+                $c = New-StartupCheck $tag.Label $row.Detail $tag $checked ($row.Enabled -or $kind -eq 'run')
+                $view.Checks += $c; [void]$view.Panel.Children.Add($c)
+            }
+        }
+        if ($result.Data.Note) { [void]$view.Panel.Children.Add((New-Text $result.Data.Note 13 '#F2C14E')) }
+        [void]$view.Panel.Children.Add((New-GroupHeader (T 'Службы · только если не пользуешься функцией' 'Services · only if you do not use the feature')))
+        foreach ($row in $result.Data.Services) {
+            $key = 'Manual' + $row.Name
+            $opt = $Options | Where-Object Name -eq $key
+            $detail = "$($row.Name) / $($row.Mode)  $($row.Clients)"
+            $c = New-StartupCheck (Get-OptTitle $opt) $detail @{ Kind='service'; Key=$key } $state[$key] $row.Eligible
+            $view.Checks += $c; [void]$view.Panel.Children.Add($c)
+        }
+        $view.Button.IsEnabled = $true
+    } $session.Token
+    if ($w.ShowDialog() -eq $true) {
+        $script:startupChanges = @($session.Checks | Where-Object { $_.IsChecked -and $_.Tag.Kind -ne 'service' } | ForEach-Object Tag)
+        foreach ($c in $session.Checks | Where-Object { $_.Tag.Kind -eq 'service' }) { $state[$c.Tag.Key] = [bool]$c.IsChecked }
+        $state.StartupBatch = $script:startupChanges.Count -gt 0
+        Update-Problems
+        Update-Summary
+        Show-Current
     }
-    [void]$w.ShowDialog()
+    $script:startupSession = $null
 }
 
 function Show-Undo {
@@ -1062,7 +1124,12 @@ $ToolSave = {
     $dlg = New-Object Microsoft.Win32.SaveFileDialog
     $dlg.Filter = 'OptimizerPC (*.json)|*.json'; $dlg.FileName = 'OptimizerPC-choice.json'
     if ($dlg.ShowDialog($window)) {
-        try { Write-JsonFile $dlg.FileName ([ordered]@{ App = 'OptimizerPC'; Version = $OptVersion; Choice = $state; GameExecutable = $script:OptGameExecutable }) }
+        try {
+            $portable = New-PortablePlan $state $problem
+            if (-not $portable.Choice.Count) { throw (T 'Нет переносимых пунктов.' 'No portable items selected.') }
+            Write-JsonFile $dlg.FileName $portable
+            [void][Windows.MessageBox]::Show($window,((T 'Сохранено пунктов · ' 'Items saved · ') + $portable.Choice.Count),'OptimizerPC')
+        }
         catch { [System.Windows.MessageBox]::Show($window, $_.Exception.Message, 'OptimizerPC') | Out-Null }
     }
 }
@@ -1070,27 +1137,26 @@ $ToolLoad = {
     $dlg = New-Object Microsoft.Win32.OpenFileDialog
     $dlg.Filter = 'OptimizerPC (*.json)|*.json'
     if ($dlg.ShowDialog($window)) {
-        $j = Read-JsonFile $dlg.FileName
-        if ($j -and $j.PSObject.Properties.Name -contains 'GameExecutable') {
-            $script:OptGameExecutable = if (Test-GameExecutable ([string]$j.GameExecutable)) { [string]$j.GameExecutable } else { '' }
-            $script:applied.GameGpuPreference = [bool]$script:OptGameExecutable -and (Test-GameGpuPreference $script:OptGameExecutable)
-            Save-Pref; Update-Problems
-        }
-        $c = if ($j -and $j.Choice) { $j.Choice } else { $j }
-        $n = 0
-        if ($c) {
-            $valid = @($c.PSObject.Properties | Where-Object { $state.ContainsKey($_.Name) -and $_.Value -is [bool] })
-            if ($valid.Count) {
-                foreach ($o in $Options) { $state[$o.Name] = $false }
-                foreach ($prop in $valid) {
-                    if ($problem[$prop.Name] -or ($prop.Name -eq 'GameGpuPreference' -and -not $j.GameExecutable)) { continue }
-                    $state[$prop.Name] = $prop.Value
-                    $n++
-                }
+        try {
+            if ((Get-Item -LiteralPath $dlg.FileName -ErrorAction Stop).Length -gt 262144) { throw 'JSON > 256 KB' }
+            $plan = Read-PortablePlan (Read-JsonFile $dlg.FileName) $problem
+            $lines = @((T 'Заменить текущий план? Windows не изменится.' 'Replace current plan? Windows will not be changed.'))
+            $lines += @(($Options | Where-Object { $plan.Values[$_.Name] }) | ForEach-Object { Get-OptTitle $_ })
+            if ($plan.Skipped.Count) { $lines += (T 'Пропущено · ' 'Skipped · ') + ($plan.Skipped -join ', ') }
+            if ($plan.Summary.Remove) { $lines += T 'Включено удаление приложений для текущего пользователя.' 'Includes app removals for the current user.' }
+            if (-not $plan.Summary.Total) { throw ((T 'Нет совместимых пунктов. ' 'No compatible items. ') + ($plan.Skipped -join ', ')) }
+            $preview = New-SubWindow (T 'Импорт плана' 'Import plan') 660 570
+            $d = New-DialogGrid $lines[0] -WithButtons
+            [void]$d.Panel.Children.Add((New-Text (($lines | Select-Object -Skip 1) -join [Environment]::NewLine) 14 '#E8EAF0'))
+            $accept = New-OverviewButton (T 'Заменить план' 'Replace plan') { param($c) [Windows.Window]::GetWindow($c).DialogResult = $true } $true
+            [Windows.Controls.Grid]::SetRow($accept,2)
+            [void]$d.Grid.Children.Add($accept)
+            $preview.Content = $d.Grid
+            if ($preview.ShowDialog() -eq $true) {
+                $script:removeAllUsers = $false
+                Set-QuickSelection @($plan.Values.Keys)
             }
-        }
-        Show-Current; Update-Summary
-        [System.Windows.MessageBox]::Show($window, ((T 'Загружено пунктов: {0}' 'Items loaded: {0}') -f $n), 'OptimizerPC') | Out-Null
+        } catch { [void][Windows.MessageBox]::Show($window,$_.Exception.Message,'OptimizerPC') }
     }
 }
 $ToolBackup = {
@@ -1189,6 +1255,7 @@ function Show-Current {
     }
     $ui.Scroll.ScrollToTop()
     switch ($navKeys[$i]) {
+        'advisor' { Show-Advisor; return }
         'monitor' { Show-Monitor; return }
         'frames' { Show-Frames; return }
         'internet' { Show-Internet; return }
@@ -1268,7 +1335,7 @@ $window.Add_Activated({ Update-DigitalRain; Update-ConsoleClock })
 $window.Add_Deactivated({ Update-DigitalRain; Update-ConsoleClock })
 $window.Add_StateChanged({ Update-DigitalRain; Update-ConsoleClock })
 $ui.BtnPlan.Add_Click({ Show-Plan })
-$ui.BtnClear.Add_Click({ Set-QuickSelection @() })
+$ui.BtnClear.Add_Click({ $script:removeAllUsers = $false; Set-QuickSelection @() })
 $ui.Search.Add_TextChanged({
     $ui.ClearSearch.Visibility = if ($ui.Search.Text.Length) { 'Visible' } else { 'Collapsed' }
     $ui.Placeholder.Visibility = if ($ui.Search.Text.Length) { 'Collapsed' } else { 'Visible' }
@@ -1285,6 +1352,22 @@ $ui.BtnMin.Add_Click({ Set-Preset 'min' })
 $ui.BtnDefaults.Add_Click({ Set-Preset 'recommended' })
 $ui.BtnMax.Add_Click({ Set-Preset 'max' })
 
+function New-SetupRequest {
+    $toggles = [ordered]@{}; $programs = [ordered]@{}; $remove = [ordered]@{}
+    foreach ($o in $Options) {
+        $v = [bool]$state[$o.Name] -and -not $problem[$o.Name]
+        switch ($o.Kind) { 'Program' { $programs[$o.Name] = $v } 'Remove' { $remove[$o.Name] = $v } default { $toggles[$o.Name] = $v } }
+    }
+    $startup = @()
+    if ($toggles.StartupBatch) {
+        $startup = @($script:startupChanges | ForEach-Object { [ordered]@{ Kind=$_.Kind; Id=$_.Id; Enabled=$_.Enabled } })
+    }
+    return [ordered]@{
+        Toggles=$toggles; Programs=$programs; Remove=$remove; RemoveAllUsers=$script:removeAllUsers
+        Startup=$startup; GameExecutable=$script:OptGameExecutable
+    }
+}
+
 function Invoke-SelectedPlan {
     $conflicts = @(Get-PlanConflict $state)
     if ($conflicts.Count) { [void][Windows.MessageBox]::Show($window, ($conflicts -join [Environment]::NewLine),'OptimizerPC'); return }
@@ -1292,27 +1375,46 @@ function Invoke-SelectedPlan {
     $on = @($avail | Where-Object { $state[$_.Name] }).Count
     $plan = Get-SelectionSummary $state $problem
     if (-not $plan.Total) { return }
-    $lines = @((T 'Применить выбранные изменения?' 'Apply selected changes?'),
-        ((T 'Пунктов {0}  ·  Драйверы {1}  ·  Программы {2}  ·  Удаление приложений {3}' 'Items {0}  ·  Drivers {1}  ·  Programs {2}  ·  App removals {3}') -f $on,$plan.Drivers,$plan.Install,$plan.Remove))
-    if ($plan.Total -le 10) {
-        $lines += @($avail | Where-Object { $state[$_.Name] } | ForEach-Object { '• ' + (Get-OptTitle $_) })
-    } elseif ($plan.Sensitive.Count) { $lines += $plan.Sensitive }
-    if ($plan.Remove) { $lines += T 'Удаление затронет всех пользователей. Возврат через Store.' 'App removal affects all users. Reinstall via Store.' }
+    $lines = @(((T 'Пунктов {0}  ·  Драйверы {1}  ·  Программы {2}  ·  Удаление приложений {3}' 'Items {0}  ·  Drivers {1}  ·  Programs {2}  ·  App removals {3}') -f $on,$plan.Drivers,$plan.Install,$plan.Remove))
+    $request = New-SetupRequest
+    foreach ($item in $avail | Where-Object { $state[$_.Name] -and $_.Kind -ne 'Remove' }) {
+        $lines += '• ' + (Get-OptTitle $item)
+        if ($item.Name -eq 'StartupBatch') {
+            $lines += @($script:startupChanges | ForEach-Object { '   · ' + $_.Label })
+        }
+    }
+    if ($plan.Remove) {
+        $lines += Get-RemovalScopeText $script:removeAllUsers
+        $lines += T 'Данные приложений могут быть потеряны. Возврат через Store.' 'App data may be lost. Reinstall via Store.'
+        $lines += @($Options | Where-Object { $_.Kind -eq 'Remove' -and $state[$_.Name] } | ForEach-Object { '− ' + (Get-OptTitle $_) })
+    }
     if ($state.GameGpuPreference -and -not $problem.GameGpuPreference) { $lines += $script:OptGameExecutable }
+    if ($state.StartupBatch) { $lines += (T 'Изменений автозагрузки · ' 'Startup changes · ') + $script:startupChanges.Count }
     if ($state.CreateRestorePoint) { $lines += T 'Сначала программа попытается создать точку восстановления.' 'Setup will first try to create a restore point.' }
     else { $lines += T 'Создание точки восстановления отключено.' 'Restore point creation is off.' }
-    $lines += T 'Полный список доступен по кнопке «План» внизу окна.' 'Review all items using Plan at the bottom of the window.'
-    $msg = $lines -join [Environment]::NewLine
-    if ([System.Windows.MessageBox]::Show($window, $msg, (T 'Оптимизация ПК' 'PC Optimizer'), 'YesNo', 'Question') -ne 'Yes') { return }
-
-    $toggles = [ordered]@{}; $programs = [ordered]@{}; $remove = [ordered]@{}
-    foreach ($o in $Options) {
-        $v = [bool]$state[$o.Name] -and -not $problem[$o.Name]
-        switch ($o.Kind) { 'Program' { $programs[$o.Name] = $v } 'Remove' { $remove[$o.Name] = $v } default { $toggles[$o.Name] = $v } }
+    $confirm = New-SubWindow (T 'Подтверждение плана' 'Confirm plan') 680 570
+    $dialog = New-DialogGrid $lines[0] -WithButtons
+    [void]$dialog.Panel.Children.Add((New-Text (($lines | Select-Object -Skip 1) -join [Environment]::NewLine) 14 '#E8EAF0'))
+    $buttons = New-Object Windows.Controls.WrapPanel
+    $buttons.Margin = Thick 0 14 0 0
+    $buttons.HorizontalAlignment = 'Right'
+    $cancel = New-OverviewButton (T 'Отмена' 'Cancel') { }
+    $cancel.IsCancel = $true
+    [void]$buttons.Children.Add($cancel)
+    $yes = New-OverviewButton (T 'Подтвердить и применить' 'Confirm and apply') { param($control) [Windows.Window]::GetWindow($control).DialogResult = $true } $true
+    [void]$buttons.Children.Add($yes)
+    [Windows.Controls.Grid]::SetRow($buttons,2)
+    [void]$dialog.Grid.Children.Add($buttons)
+    $confirm.Content = $dialog.Grid
+    if ($confirm.ShowDialog() -ne $true) { return }
+    if ((ConvertTo-Json $request -Depth 6 -Compress) -ne (ConvertTo-Json (New-SetupRequest) -Depth 6 -Compress)) {
+        [void][Windows.MessageBox]::Show($window,(T 'Изменился список доступных настроек. Сверь план ещё раз.' 'Availability changed. Review the plan again.'),'OptimizerPC')
+        return
     }
+
     Save-Choice
     $settings = Join-Path $env:TEMP ("optimizerpc-$([guid]::NewGuid()).json")
-    try { Write-JsonFile $settings ([ordered]@{ Toggles = $toggles; Programs = $programs; Remove = $remove; GameExecutable = $script:OptGameExecutable }) }
+    try { Write-JsonFile $settings $request }
     catch { [void][System.Windows.MessageBox]::Show($window, $_.Exception.Message, 'OptimizerPC'); return }
     Start-Run 'Setup-Windows.ps1' "-SettingsFile `"$settings`"" (T 'Идёт настройка' 'Setting up')
     if ($script:run -and -not $script:run.Done) { $script:run.SettingsPath = $settings }
@@ -1334,7 +1436,7 @@ $window.Add_Closing({ param($s, $e)
     if ($script:live) { $script:live.Stop = $true }
     Save-Choice
 })
-$window.Add_ContentRendered({ Start-StateCheck; Start-OverviewScan; Start-UpdateCheck })
+$window.Add_ContentRendered({ Start-StateCheck; Start-OverviewScan; if ($script:autoFetch) { Start-UpdateCheck } })
 
 Set-Appearance
 $ui.Nav.SelectedIndex = 0
