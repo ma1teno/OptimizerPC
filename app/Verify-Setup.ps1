@@ -30,8 +30,9 @@ if (-not $applied) {
 Write-Host ((T 'Проверка настройки от {0}' 'Checking setup from {0}') -f $applied.Date) -ForegroundColor Green
 
 Write-Host ("`n=== " + (T 'Настройки' 'Settings') + " ===") -ForegroundColor Cyan
+$journalNames = @(Read-UndoJournal | ForEach-Object Opt | Select-Object -Unique)
 foreach ($o in $Options | Where-Object { $_.Kind -ne 'Program' }) {
-    if (-not ($applied.Toggles -and [bool]$applied.Toggles.($o.Name))) { continue }
+    if (-not ($applied.Toggles -and [bool]$applied.Toggles.($o.Name)) -and $journalNames -notcontains $o.Name) { continue }
     $res = Test-OptApplied $o
     if ($null -eq $res) { continue }
     if ($res) { Add-Result $sOK (Get-OptTitle $o) }

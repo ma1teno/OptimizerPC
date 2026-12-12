@@ -29,6 +29,8 @@ try {
 . (Join-Path $root 'Common.ps1')
 . (Join-Path $root 'Options.ps1')
 . (Join-Path $root 'StartupApps.ps1')
+. (Join-Path $root 'Performance-GUI.ps1')
+$script:OptGameExecutable = [string]$pref.GameExecutable
 
 function Show-Fatal($err) {
     try {
@@ -323,7 +325,7 @@ $saved = Read-JsonFile $choiceFile
 if ($saved) { foreach ($prop in $saved.PSObject.Properties) { if ($state.ContainsKey($prop.Name) -and -not $problem[$prop.Name]) { $state[$prop.Name] = [bool]$prop.Value } } }
 
 function Save-Choice { try { Write-JsonFile $choiceFile $state } catch { $null = $_ } }
-function Save-Pref { try { Write-JsonFile $prefFile @{ Lang = $global:OptLang } } catch { $null = $_ } }
+function Save-Pref { try { Write-JsonFile $prefFile @{ Lang = $global:OptLang; GameExecutable = $script:OptGameExecutable } } catch { $null = $_ } }
 
 function Get-SystemLine {
     try {
@@ -449,6 +451,7 @@ function New-OptionCard($o) {
 function Show-Category([string]$key) {
     $ui.CatTitle.Text = Get-CatTitle $key
     $ui.List.Children.Clear()
+    if ($key -eq 'games') { [void]$ui.List.Children.Add((New-PerformanceControls)) }
     $hintText = switch ($key) {
         'programs' { T 'Отметь, что поставить. Всё скачивается с официальных источников через winget (встроен в Windows 11).' 'Pick what to install. Everything comes from official sources via winget (built into Windows 11).' }
         'apps'     { T 'Приложения удаляются у всех пользователей и из образа Windows, чтобы не вернулись. Xbox и Microsoft Store не трогаются. Вернуть: Инструменты → «Откатить настройку» или из Store.' 'Apps are removed for all users and from the Windows image so they do not come back. Xbox and the Microsoft Store are kept. To restore: Tools → "Undo setup" or the Store.' }
@@ -883,7 +886,7 @@ $ToolSave = {
     $dlg = New-Object Microsoft.Win32.SaveFileDialog
     $dlg.Filter = 'OptimizerPC (*.json)|*.json'; $dlg.FileName = 'OptimizerPC-choice.json'
     if ($dlg.ShowDialog($window)) {
-        try { Write-JsonFile $dlg.FileName ([ordered]@{ App = 'OptimizerPC'; Version = $OptVersion; Choice = $state }) }
+        try { Write-JsonFile $dlg.FileName ([ordered]@{ App = 'OptimizerPC'; Version = $OptVersion; Choice = $state; GameExecutable = $script:OptGameExecutable }) }
         catch { [System.Windows.MessageBox]::Show($window, $_.Exception.Message, 'OptimizerPC') | Out-Null }
     }
 }
@@ -892,6 +895,10 @@ $ToolLoad = {
     $dlg.Filter = 'OptimizerPC (*.json)|*.json'
     if ($dlg.ShowDialog($window)) {
         $j = Read-JsonFile $dlg.FileName
+        if ($j -and $j.PSObject.Properties.Name -contains 'GameExecutable') {
+            $script:OptGameExecutable = if (Test-GameExecutable ([string]$j.GameExecutable)) { [string]$j.GameExecutable } else { '' }
+            Save-Pref; Update-Problems
+        }
         $c = if ($j -and $j.Choice) { $j.Choice } else { $j }
         $n = 0
         if ($c) { foreach ($prop in $c.PSObject.Properties) { if ($state.ContainsKey($prop.Name) -and -not $problem[$prop.Name]) { $state[$prop.Name] = [bool]$prop.Value; $n++ } } }
@@ -912,6 +919,10 @@ function Show-Tools {
     $ui.List.Children.Clear()
     $groups = @(
         @{ Title = (T 'Проверки — ничего не меняют' 'Checks: change nothing'); Items = @(
+            @{ Title = (T 'Что нагружает компьютер' 'What is using your PC'); Button = (T 'Измерить' 'Measure'); Action = { Show-ResourceUsage }
+               Desc = (T 'Текущая нагрузка процессов на CPU и ОЗУ. Найди ненужные фоновые приложения перед игрой.' 'Current process CPU and RAM use. Find unused background apps before gaming.') }
+            @{ Title = (T 'Сравнить плавность до и после' 'Compare frame times before and after'); Button = (T 'Сравнить CSV' 'Compare CSV'); Action = { Show-FrameComparison }
+               Desc = (T 'Две записи PresentMon: средний FPS, 1% low и P99 времени кадра. Помогает проверить эффект настройки.' 'Two PresentMon captures: average FPS, 1% low and P99 frame time. Check whether a setting actually helps.') }
             @{ Title = (T 'Диагностика ПК' 'PC diagnostics'); Button = (T 'Проверить' 'Check'); Action = $ToolDiag
                Desc = (T 'Частота монитора, XMP и каналы памяти, HDD под системой, файл подкачки, монитор в разъёме материнской платы.' 'Monitor refresh rate, memory XMP and channels, HDD system drive, page file, monitor plugged into the motherboard.') }
             @{ Title = (T 'Что будет сделано' 'What will be done'); Button = (T 'Показать' 'Show'); Action = $ToolPlan
@@ -990,9 +1001,9 @@ function Apply-Lang {
     $ui.BtnMin.Content = T 'Минимум' 'Minimal'
     $ui.BtnDefaults.Content = T 'Рекомендуемые' 'Recommended'
     $ui.BtnMax.Content = T 'Максимум' 'Maximum'
-    $ui.BtnMin.ToolTip = T 'Только то, что ускоряет игры. Вид Windows и приложения не меняются' 'Only what speeds up games. The look of Windows and apps stay as they are'
+    $ui.BtnMin.ToolTip = T 'Базовые настройки игр и стабильности, без экспериментальных изменений' 'Basic gaming and stability settings without experimental changes'
     $ui.BtnDefaults.ToolTip = T 'Рекомендуемое для этого компьютера' 'Recommended for this PC'
-    $ui.BtnMax.ToolTip = T 'Рекомендуемое + пункты «по желанию» для FPS. Удаление OneDrive, расшифровка диска и подобное не включаются' 'Recommended + optional FPS items. Removing OneDrive, decrypting the drive and similar stay off'
+    $ui.BtnMax.ToolTip = T 'Расширенный набор. HAGS, изменения прерываний и отключение защиты выбираются вручную' 'Extended selection. HAGS, interrupt changes and disabling protection require manual selection'
     $ui.BtnRun.Content = T 'Запустить настройку' 'Start setup'
     $ui.BtnReport.Content = T 'Открыть отчёт' 'Open report'
     $ui.BtnBack.Content = T 'К настройкам' 'Back to settings'
@@ -1040,7 +1051,7 @@ $ui.BtnRun.Add_Click({
     }
     Save-Choice
     $settings = Join-Path $env:TEMP 'optimizerpc-settings.json'
-    Write-JsonFile $settings ([ordered]@{ Toggles = $toggles; Programs = $programs; Remove = $remove })
+    Write-JsonFile $settings ([ordered]@{ Toggles = $toggles; Programs = $programs; Remove = $remove; GameExecutable = $script:OptGameExecutable })
     Start-Run 'Setup-Windows.ps1' "-SettingsFile `"$settings`"" (T 'Идёт настройка' 'Setting up')
 })
 
@@ -1054,7 +1065,7 @@ $window.Add_Closing({ param($s, $e)
 })
 $window.Add_ContentRendered({ Start-StateCheck; Start-UpdateCheck })
 
-$ui.Nav.SelectedIndex = 0
+$ui.Nav.SelectedIndex = [array]::IndexOf($navKeys, 'games')
 Apply-Lang
 [void]$window.ShowDialog()
 

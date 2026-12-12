@@ -44,6 +44,7 @@ foreach ($o in $Options) { if ($o.Kind -ne 'Program') { $S[$o.Name] = Get-OptDef
 
 if ($SettingsFile -and (Test-Path -LiteralPath $SettingsFile)) {
     $cfg = Read-JsonFile $SettingsFile
+    $script:OptGameExecutable = [string]$cfg.GameExecutable
     foreach ($section in $cfg.Toggles, $cfg.Remove) {
         if (-not $section) { continue }
         foreach ($prop in $section.PSObject.Properties) { if ($S.ContainsKey($prop.Name)) { $S[$prop.Name] = [bool]$prop.Value } }
@@ -331,6 +332,7 @@ try {
     $tg = [ordered]@{}
     foreach ($o in $Options | Where-Object Kind -ne 'Program') {
         $now = if ($o.Kind -eq 'Remove') { $ran -contains 'RemoveApps' -and $S[$o.Name] } else { $ran -contains $o.Name }
+        if ($now -and $o.Kind -eq 'Toggle' -and $script:Problems.Contains((Get-OptTitle $o))) { $now = $false }
         $was = $prev -and $prev.Toggles -and [bool]$prev.Toggles.($o.Name)
         $tg[$o.Name] = [bool]($now -or $was)
     }

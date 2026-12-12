@@ -298,9 +298,19 @@ function Undo-Entry($e) {
             if (-not $e.AcOnly) { powercfg /setdcvalueindex $e.Scheme $e.Sub $e.Setting $e.Dc | Out-Null }
             powercfg /setactive SCHEME_CURRENT | Out-Null
         }
+        'pagefile' {
+            $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+            Set-CimInstance -InputObject $cs -Property @{ AutomaticManagedPagefile = [bool]$e.Automatic } -ErrorAction Stop | Out-Null
+        }
         'scheme' {
-            if ($e.Old) { powercfg /setactive $e.Old | Out-Null }
-            if ($e.Created -and $e.Created -ne $e.Old) { powercfg /delete $e.Created | Out-Null }
+            if ($e.Old) {
+                powercfg /setactive $e.Old | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "powercfg /setactive: $LASTEXITCODE" }
+            }
+            if ($e.Created -and $e.Created -ne $e.Old) {
+                powercfg /delete $e.Created | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "powercfg /delete: $LASTEXITCODE" }
+            }
         }
         'svc' { if ($e.WasRunning) { Start-Service -Name $e.Name } }
         'dns' {

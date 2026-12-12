@@ -32,7 +32,7 @@ if [ -n "$SIGN_PFX" ] && [ -n "$SIGN_PASS" ] && command -v osslsigncode >/dev/nu
 fi
 
 rm -f dist/OptimizerPC.zip
-mkdir -p dist/pkg/OptimizerPC && cp -r app OptimizerPC.bat dist/pkg/OptimizerPC/
+mkdir -p dist/pkg/OptimizerPC && cp -r app OptimizerPC.bat README.md PERFORMANCE.md LICENSE dist/pkg/OptimizerPC/
 (cd dist/pkg && zip -qrX ../OptimizerPC.zip OptimizerPC) && rm -rf dist/pkg
 echo "OptimizerPC $VERSION"
 ls -la dist

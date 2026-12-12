@@ -14,7 +14,7 @@ $ErrorActionPreference = 'Continue'
 $work = Join-Path ([IO.Path]::GetTempPath()) ('opt-flow-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $work | Out-Null
 Copy-Item (Join-Path $App '*') $work
-foreach ($d in 'data', 'desk', 'run1', 'run2', 'run3') { New-Item -ItemType Directory -Path (Join-Path $work $d) | Out-Null }
+foreach ($d in 'data', 'desk', 'run1', 'run2', 'run3', 'run4') { New-Item -ItemType Directory -Path (Join-Path $work $d) | Out-Null }
 
 $global:FakeHKLM = New-Object FakeKey
 $global:FakeHKU = New-Object FakeKey
@@ -58,6 +58,7 @@ $OptData = Join-Path $global:FakeWork 'data'
 $OptJournalFile = Join-Path $OptData 'undo.json'
 $OptAppliedFile = Join-Path $OptData 'applied.json'
 if ($global:FakeAskOverride) { function Ask { $global:FakeAsk } }
+if ($global:FakeFailOption) { ($Options | Where-Object Name -eq 'DarkTheme').Apply = { Fail 'simulated failure' } }
 '@ | Set-Content (Join-Path $work 'Mocks.ps1') -Encoding UTF8
 foreach ($s in 'Setup-Windows.ps1', 'Undo-Setup.ps1') {
     $p = Join-Path $work $s
@@ -141,6 +142,20 @@ Check 'journal empty after undo' (@($journal3.Entries | Where-Object { $_ }).Cou
 $applied3 = Get-Content (Join-Path $work 'data\applied.json') -Raw | ConvertFrom-Json
 Check 'applied.json cleared for undone items' (-not $applied3.Toggles.GamingTweaks -and -not $applied3.Toggles.App_Clipchamp)
 Check 'store links page for removed app' (Test-Path (Join-Path $work 'desk\OptimizerPC\Вернуть приложения.html'))
+
+# Failed options must not be recorded as successfully applied.
+$global:FakeFailOption = $true
+$allOff = [ordered]@{}; $removeOff = [ordered]@{}
+foreach ($o in $Options) {
+    if ($o.Kind -eq 'Toggle') { $allOff[$o.Name] = ($o.Name -eq 'DarkTheme') }
+    if ($o.Kind -eq 'Remove') { $removeOff[$o.Name] = $false }
+}
+Write-JsonFile $settings @{ Toggles = $allOff; Remove = $removeOff; Programs = @{} }
+& (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang ru -RunDir (Join-Path $work 'run4') -GuiPid 0
+$failedDone = Read-Events (Join-Path $work 'run4') | Where-Object t -eq 'done' | Select-Object -Last 1
+$afterFailure = Read-JsonFile (Join-Path $work 'data\applied.json')
+Check 'failed option reported and not marked applied' ($failedDone.problems -eq 1 -and -not $afterFailure.Toggles.DarkTheme)
+$global:FakeFailOption = $false
 
 Remove-Item -Recurse -Force $work
 [Console]::WriteLine("passed: $global:TestPasses, failed: $global:TestFails")

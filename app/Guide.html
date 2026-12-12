@@ -101,14 +101,14 @@
   <div data-l="ru">
     <h3>NVIDIA (Панель управления NVIDIA)</h3>
     <ul>
-      <li><span class="path">Регулировка размера и положения рабочего стола</span> → «Выполнить масштабирование на: ГП» — убирает лишнюю задержку монитора.</li>
-      <li><span class="path">Управление параметрами 3D</span> → «Размер кэша шейдеров» = 10 ГБ или больше — меньше фризов после обновлений игр.</li>
-      <li>Режим низкой задержки ставь «Вкл», но если в игре есть <b>NVIDIA Reflex</b> — Reflex важнее.</li>
+      <li>Не меняй масштабирование и все параметры 3D глобально ради обещанного FPS. Проверяй нужный параметр в настройках отдельной игры.</li>
+      <li>Сохраняй кэш шейдеров: после удаления или обновления драйвера игре может понадобиться повторная компиляция. Увеличение лимита кэша не устраняет все фризы.</li>
+      <li>Если игра поддерживает <b>NVIDIA Reflex</b>, начни с «Вкл». Boost проверяй отдельно: он увеличивает расход энергии и не всем нужен.</li>
       <li>G-Sync: <span class="path">Настройка G-SYNC</span> → включить для полноэкранного режима.</li>
     </ul>
     <h3>AMD (AMD Software: Adrenalin)</h3>
     <ul>
-      <li><span class="path">Игры → Графика</span>: <b>Radeon Anti-Lag</b> — вкл, <b>Radeon Chill</b> — выкл, <b>Enhanced Sync</b> — выкл.</li>
+      <li><b>Anti-Lag 2</b> включается внутри поддерживаемой игры. Остальные драйверные параметры проверяй для конкретной игры, сохраняя исходные значения.</li>
       <li><span class="path">Дисплей</span>: <b>AMD FreeSync</b> — вкл.</li>
       <li>Обновляй драйвер через саму программу: вкладка «Главная» → «Проверить обновления».</li>
     </ul>
@@ -118,14 +118,14 @@
   <div data-l="en">
     <h3>NVIDIA (NVIDIA Control Panel)</h3>
     <ul>
-      <li><span class="path">Adjust desktop size and position</span> → "Perform scaling on: GPU", removes extra monitor latency.</li>
-      <li><span class="path">Manage 3D settings</span> → "Shader Cache Size" = 10 GB or more: fewer stutters after game updates.</li>
-      <li>Set Low Latency Mode to "On", but if a game has <b>NVIDIA Reflex</b>, Reflex takes priority.</li>
+      <li>Avoid changing scaling and all global 3D settings for promised FPS gains. Test individual settings for the specific game.</li>
+      <li>Keep shader caches: deletion or driver updates may require compilation again. A larger cache limit does not fix all stutter.</li>
+      <li>If the game supports <b>NVIDIA Reflex</b>, start with On. Test Boost separately: it uses more power and is not always necessary.</li>
       <li>G-Sync: <span class="path">Set up G-SYNC</span> → enable for full screen mode.</li>
     </ul>
     <h3>AMD (AMD Software: Adrenalin)</h3>
     <ul>
-      <li><span class="path">Gaming → Graphics</span>: <b>Radeon Anti-Lag</b> on, <b>Radeon Chill</b> off, <b>Enhanced Sync</b> off.</li>
+      <li><b>Anti-Lag 2</b> is enabled inside supported games. Test other driver settings per game and keep the original values.</li>
       <li><span class="path">Display</span>: <b>AMD FreeSync</b> on.</li>
       <li>Update drivers from the app itself: Home → "Check for updates".</li>
     </ul>
@@ -138,21 +138,25 @@
   <h2><span data-l="ru">4. Настройки в играх</span><span data-l="en">4. In-game settings</span></h2>
   <div data-l="ru">
     <ul>
-      <li><b>Режим экрана: полноэкранный</b> (Fullscreen). В DirectX 11/12 с включённой «Оптимизацией оконных игр» (её включает приложение) окно без рамки почти не отличается — выбирай его, если часто переключаешься между окнами. В старых играх и на OpenGL полноэкранный режим всё ещё быстрее.</li>
-      <li><b>NVIDIA Reflex: Вкл + Boost</b> или <b>AMD Anti-Lag 2</b>, если игра поддерживает (CS2, Valorant, Fortnite, Apex, Overwatch и др.).</li>
-      <li><b>Вертикальная синхронизация: выкл</b> в соревновательных играх.</li>
-      <li>Ограничение FPS: без G-Sync/FreeSync — не ограничивай или ставь с запасом (например, 2× частоты монитора). С G-Sync/FreeSync — на 3–5 кадров ниже частоты монитора.</li>
-      <li>Если упираешься в процессор (загрузка видеокарты ниже 90%), понижение графики почти не даст FPS — понижай то, что грузит процессор: дальность прорисовки, тени, количество объектов.</li>
+      <li>Оптимизация оконных игр Windows относится к совместимым <b>DX10/11</b> в окне и без рамки. Сравни полноэкранный и оконный режим на своей игре; универсального победителя нет.</li>
+      <li>В поддерживаемых играх включи встроенный <b>Reflex / Anti-Lag 2</b> и сравни отзывчивость. Настройки драйвера не заменяют интеграцию в игре.</li>
+      <li><b>V-Sync и VRR:</b> выбирай сочетание по рекомендациям игры и производителя. Обычный V-Sync может добавлять задержку; VRR и встроенное снижение задержки меняют результат. <a href="https://help.steampowered.com/en/faqs/view/418E-7A04-B0DA-9032">Valve объясняет это на примере CS2.</a></li>
+      <li>Ограничение FPS подбирай по устойчивой частоте кадров и диапазону VRR. Встроенный ограничитель и драйверный могут работать по-разному; проверь плавность и задержку.</li>
+      <li>Если снижение разрешения почти не повышает FPS, проверь CPU, ограничения кадров, память и фоновые процессы. Одна лишь неполная загрузка GPU не доказывает упор в процессор.</li>
+      <li>Для тяжёлых игр сначала уменьши трассировку лучей и дорогие эффекты; при упоре в GPU сравни апскейлинг Quality/Balanced. Текстуры подбирай под видеопамять. Генерация кадров повышает число выводимых кадров, но не заменяет хорошую базовую производительность.</li>
+      <li>В приложении есть <b>Инструменты → «Сравнить плавность до и после»</b>: запиши одинаковую сцену в PresentMon по 60 секунд до/после и сравни несколько прогонов. Кэш шейдеров предварительно прогрей.</li>
       <li>В Steam: <span class="path">Настройки → В игре</span> — отключи оверлей, если он не нужен.</li>
     </ul>
   </div>
   <div data-l="en">
     <ul>
-      <li><b>Display mode: Fullscreen.</b> In DirectX 11/12 with "Optimizations for windowed games" on (the app turns it on), borderless is almost the same, so pick it if you alt-tab a lot. In older games and OpenGL, fullscreen is still faster.</li>
-      <li><b>NVIDIA Reflex: On + Boost</b> or <b>AMD Anti-Lag 2</b> if the game supports it (CS2, Valorant, Fortnite, Apex, Overwatch and more).</li>
-      <li><b>V-Sync: off</b> in competitive games.</li>
-      <li>FPS cap: without G-Sync/FreeSync, leave uncapped or cap well above (for example 2x the refresh rate). With G-Sync/FreeSync, cap 3-5 FPS below the refresh rate.</li>
-      <li>If you are CPU-bound (GPU usage below 90%), lowering graphics barely helps. Lower what loads the CPU: view distance, shadows, object counts.</li>
+      <li>Windows windowed optimization applies to compatible windowed/borderless <b>DX10/11</b> games. Compare fullscreen and borderless in your game; neither always wins.</li>
+      <li>Enable in-game <b>Reflex / Anti-Lag 2</b> where supported and compare responsiveness. Driver settings do not replace in-game integration.</li>
+      <li><b>V-Sync and VRR:</b> follow game/vendor guidance. Ordinary V-Sync may add latency; VRR and integrated latency reduction change the result. <a href="https://help.steampowered.com/en/faqs/view/418E-7A04-B0DA-9032">Valve explains the CS2 case.</a></li>
+      <li>Choose an FPS cap based on sustained performance and VRR range. In-game and driver limiters may behave differently; compare smoothness and latency.</li>
+      <li>If lowering resolution barely raises FPS, check CPU, caps, memory and background apps. Low GPU use alone does not prove a CPU bottleneck.</li>
+      <li>For demanding games, reduce ray tracing and expensive effects first; compare Quality/Balanced upscaling when GPU-limited. Match texture quality to available VRAM. Frame generation does not replace good base performance.</li>
+      <li>Use <b>Tools → Compare frame times before and after</b>: capture the same 60-second scene in PresentMon and compare several runs. Warm up shader caches first.</li>
       <li>In Steam: <span class="path">Settings → In Game</span>, turn off the overlay if you do not need it.</li>
     </ul>
   </div>

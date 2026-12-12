@@ -12,6 +12,8 @@
 #   Test     — применено ли сейчас (для бейджа «уже так» и проверки результата)
 # ==================================================================
 
+. (Join-Path $PSScriptRoot 'Performance.ps1')
+
 $Categories = @(
     [pscustomobject]@{ Key = 'programs'; Ru = 'Программы';                 En = 'Programs' }
     [pscustomobject]@{ Key = 'drivers';  Ru = 'Драйверы';                  En = 'Drivers' }
@@ -75,42 +77,128 @@ Add-Opt BlockDriverUpdates drivers $false 'Запретить драйверы �
 # ==================================================================
 #  ИГРЫ И ПРОИЗВОДИТЕЛЬНОСТЬ
 # ==================================================================
+Add-Opt AutomaticPagefile games $true 'Файл подкачки под управлением Windows' 'System-managed page file' `
+    'Предотвращает исчерпание виртуальной памяти и связанные вылеты. Windows сама выбирает размер; это не замена ОЗУ и не обещание большего FPS. Нужны свободное место и перезагрузка. Ручная конфигурация сохраняется для отката.' `
+    'Helps prevent commit-limit crashes. Windows chooses the size; this does not replace RAM or guarantee more FPS. Needs free disk space and a restart. Manual settings are saved for undo.' -Min -Apply {
+    $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+    if (-not $cs.AutomaticManagedPagefile) {
+        # При откате сначала возвращаем флаг CIM, затем точную строку ручной конфигурации.
+        Save-RegState 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management' 'PagingFiles'
+        Add-UndoEntry @{ Type = 'pagefile'; Key = 'pagefile|automatic'; Automatic = [bool]$cs.AutomaticManagedPagefile }
+        Set-CimInstance -InputObject $cs -Property @{ AutomaticManagedPagefile = $true } -ErrorAction Stop | Out-Null
+    }
+    if (-not (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).AutomaticManagedPagefile) { throw 'AutomaticManagedPagefile was not enabled' }
+    Ok (T 'Автоматический файл подкачки включён; после изменения нужна перезагрузка' 'System-managed page file enabled; restart after changing it')
+} -Test { [bool](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).AutomaticManagedPagefile }
+
+Add-Opt FixPowerSaver games $true 'Убрать ограничение схемы «Экономия энергии»' 'Remove Power saver plan limits' `
+    'Если активна «Экономия энергии», переключает на «Сбалансированная». Другие схемы, включая фирменные схемы ноутбука, сохраняются. Не фиксирует процессор на 100% и не отключает энергосбережение батареи.' `
+    'Switches Power saver to Balanced only. Other plans, including OEM laptop plans, are kept. Does not pin the CPU at 100% or disable battery saver.' -Min -Order 9 -Apply {
+    $old = Get-ActiveScheme
+    if (-not $old) { throw (T 'Не удалось прочитать схему питания' 'Could not read the active power plan') }
+    if ($old -eq 'a1841308-3541-4fab-bc81-f71556f20b4a') {
+        Add-UndoEntry @{ Type = 'scheme'; Key = 'scheme'; Old = $old; Created = '' }
+        powercfg /setactive '381b4222-f694-41f0-9685-ff5bb260df2e' | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "powercfg: $LASTEXITCODE" }
+        if ((Get-ActiveScheme) -ne '381b4222-f694-41f0-9685-ff5bb260df2e') { throw 'Balanced plan was not activated' }
+        Ok (T 'Включена сбалансированная схема' 'Balanced plan enabled')
+    } else { Ok (T 'Активная схема не ограничена режимом «Экономия энергии»' 'The active plan is not Power saver') }
+} -Test { $s = Get-ActiveScheme; $s -and $s -ne 'a1841308-3541-4fab-bc81-f71556f20b4a' }
+
+Add-Opt GameGpuPreference games $false 'Производительная видеокарта для выбранной игры' 'High-performance GPU for the selected game' `
+    'Сначала выбери .exe игры кнопкой сверху. Полезно на ПК с несколькими GPU: Windows будет предпочитать производительную карту. Остальные параметры графики сохраняются. Перезапусти игру.' `
+    'Choose the game .exe above first. Useful with multiple GPUs: asks Windows to prefer the high-performance GPU. Other graphics preferences are preserved. Restart the game.' -Requires gameexe -Apply {
+    Set-GameGpuPreference $script:OptGameExecutable
+    if (-not (Test-GameGpuPreference $script:OptGameExecutable)) { throw (T 'Предпочтение GPU не сохранилось' 'GPU preference was not saved') }
+    Ok (T 'Для выбранной игры задана производительная видеокарта' 'High-performance GPU requested for the selected game')
+} -Test {
+    # В проверке после перезапуска проверяем все игры, изменённые этим пунктом.
+    $paths = @(Read-UndoJournal | Where-Object { $_.Opt -eq 'GameGpuPreference' -and $_.Type -eq 'reg' } | ForEach-Object Name)
+    if ($script:OptGameExecutable) { $paths += $script:OptGameExecutable }
+    $paths.Count -gt 0 -and -not ($paths | Where-Object { -not (Test-GameGpuPreference $_) })
+}
+
+Add-Opt ReduceDesktopEffects games $false 'Меньше анимаций и прозрачности Windows' 'Reduce Windows animations and transparency' `
+    'Убирает анимацию окон, панели задач и прозрачность. Может разгрузить слабую встроенную графику при работе с рабочим столом; заметный прирост FPS в игре не гарантирован.' `
+    'Disables window/taskbar animations and transparency. May lighten desktop work on weak integrated GPUs; a noticeable in-game FPS gain is not guaranteed.' -Optional -Apply {
+    Set-Reg 'HKCU:\Control Panel\Desktop\WindowMetrics' 'MinAnimate' '0' 'String'
+    Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAnimations' 0
+    Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency' 0
+    Ok (T 'Анимации и прозрачность выключены; для всех изменений выйди и войди в Windows' 'Animations and transparency disabled; sign out and back in for all changes')
+} -Test {
+    (Get-RegValue 'HKCU:\Control Panel\Desktop\WindowMetrics' 'MinAnimate') -eq '0' -and
+    (Get-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAnimations') -eq 0 -and
+    (Get-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency') -eq 0
+}
+
 Add-Opt GamingTweaks games $true 'Игровые настройки Windows' 'Windows gaming settings' `
-    'Игровой режим, аппаратное планирование GPU, оптимизация оконных игр, без фоновой записи, без ускорения мыши и залипания клавиш.' `
-    'Game Mode, hardware GPU scheduling, windowed game optimizations, no background recording, no mouse acceleration or Sticky Keys.' -Min -Apply {
+    'Включает игровой режим Windows. Остальные настройки выбираются отдельно ниже.' `
+    'Enables Windows Game Mode. Other settings can be selected separately below.' -Min -Apply {
     Set-Reg 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' 1
     Set-Reg 'HKCU:\Software\Microsoft\GameBar' 'AllowAutoGameMode' 1
-    # Аппаратное планирование GPU работает только на поддерживающих картах — Windows сама игнорирует его на старых
+    Ok (T 'Игровой режим включён' 'Game Mode enabled')
+} -Test {
+    (Get-RegValue 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled') -eq 1 -and
+    (Get-RegValue 'HKCU:\Software\Microsoft\GameBar' 'AllowAutoGameMode') -eq 1
+}
+
+Add-Opt HardwareGpuScheduling games $false 'Аппаратное планирование GPU (HAGS)' 'Hardware GPU scheduling (HAGS)' `
+    'Эффект зависит от игры и драйвера; некоторым технологиям генерации кадров нужен HAGS. Сравни до/после. Только для поддерживаемых карт: проверь доступность в Параметры → Дисплей → Графика. Нужна перезагрузка.' `
+    'Results depend on the game and driver; some frame generation features need HAGS. Compare before/after. Supported GPUs only: check availability in Settings → Display → Graphics. Requires a restart.' -Optional -Apply {
     Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode' 2
+    Ok (T 'Запрошен HAGS; поддержка зависит от драйвера. Перезагрузи ПК' 'HAGS requested; driver support is required. Restart the PC')
+} -Test { (Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode') -eq 2 }
+
+Add-Opt WindowedOptimizations games $true 'Оптимизация оконных игр' 'Windowed game optimizations' `
+    'Для совместимых игр DirectX 10/11 в окне и без рамки: современный вывод кадров с меньшей задержкой. Для проблемной игры можно выключить отдельно в параметрах графики Windows. Перезапусти игру.' `
+    'Uses modern presentation with lower frame latency in compatible windowed/borderless DirectX 10/11 games. Can be disabled per game in Windows graphics settings. Restart the game.' -Min -Apply {
     $dxPath = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
     $dxCur = [string](Get-RegValue $dxPath 'DirectXUserGlobalSettings')
-    if ($dxCur -notmatch 'SwapEffectUpgradeEnable=1') {
-        Set-Reg $dxPath 'DirectXUserGlobalSettings' (($dxCur -replace 'SwapEffectUpgradeEnable=\d;?', '') + 'SwapEffectUpgradeEnable=1;') 'String'
-    }
-    Ok (T 'Игровой режим, HAGS, оптимизация оконных игр' 'Game Mode, HAGS, windowed game optimizations')
+    $parts = @($dxCur -split ';' | Where-Object { $_ -and $_ -notmatch '^\s*SwapEffectUpgradeEnable=' })
+    Set-Reg $dxPath 'DirectXUserGlobalSettings' ((($parts + 'SwapEffectUpgradeEnable=1') -join ';') + ';') 'String'
+    Ok (T 'Оптимизация оконных игр включена' 'Windowed game optimizations enabled')
+} -Test { [string](Get-RegValue 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences' 'DirectXUserGlobalSettings') -match '(^|;)\s*SwapEffectUpgradeEnable=1(;|$)' }
 
+Add-Opt DisableGameRecording games $true 'Отключить фоновую запись игр' 'Disable background game recording' `
+    'Освобождает ресурсы, если Windows записывала игру. Запись через Xbox Game Bar станет недоступна; Steam, OBS и запись в драйвере настраиваются отдельно.' `
+    'Frees resources if Windows was recording gameplay. Xbox Game Bar capture becomes unavailable; Steam, OBS and driver capture are configured separately.' -Min -Apply {
     Set-Reg 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled' 0
     Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'AppCaptureEnabled' 0
     Ok (T 'Фоновая запись игр выключена' 'Background game recording off')
+} -Test {
+    (Get-RegValue 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled') -eq 0 -and
+    (Get-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'AppCaptureEnabled') -eq 0
+}
 
+Add-Opt DisableMouseAcceleration games $false 'Отключить ускорение мыши' 'Disable mouse acceleration' `
+    'Линейное движение курсора Windows. Игры с raw input обычно обходят эту настройку; прироста FPS она не даёт.' `
+    'Linear Windows pointer movement. Games using raw input usually bypass this setting; it does not increase FPS.' -Optional -Apply {
     Set-Reg 'HKCU:\Control Panel\Mouse' 'MouseSpeed' '0' 'String'
     Set-Reg 'HKCU:\Control Panel\Mouse' 'MouseThreshold1' '0' 'String'
     Set-Reg 'HKCU:\Control Panel\Mouse' 'MouseThreshold2' '0' 'String'
     Ok (T 'Ускорение мыши выключено' 'Mouse acceleration off')
+} -Test {
+    (Get-RegValue 'HKCU:\Control Panel\Mouse' 'MouseSpeed') -eq '0' -and
+    (Get-RegValue 'HKCU:\Control Panel\Mouse' 'MouseThreshold1') -eq '0' -and
+    (Get-RegValue 'HKCU:\Control Panel\Mouse' 'MouseThreshold2') -eq '0'
+}
 
+Add-Opt DisableAccessibilityHotkeys games $false 'Отключить сочетания специальных возможностей' 'Disable accessibility hotkeys' `
+    'Убирает вызов залипания и фильтрации клавиш в игре. Не включай, если используешь эти специальные возможности.' `
+    'Stops Sticky/Filter Keys prompts during gameplay. Leave off if you use these accessibility features.' -Optional -Apply {
     Set-Reg 'HKCU:\Control Panel\Accessibility\StickyKeys' 'Flags' '506' 'String'
     Set-Reg 'HKCU:\Control Panel\Accessibility\ToggleKeys' 'Flags' '58' 'String'
     Set-Reg 'HKCU:\Control Panel\Accessibility\Keyboard Response' 'Flags' '122' 'String'
     Ok (T 'Залипание клавиш выключено' 'Sticky Keys shortcut off')
 } -Test {
-    (Get-RegValue 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled') -eq 1 -and
-    (Get-RegValue 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled') -eq 0 -and
-    (Get-RegValue 'HKCU:\Control Panel\Mouse' 'MouseSpeed') -eq '0'
+    (Get-RegValue 'HKCU:\Control Panel\Accessibility\StickyKeys' 'Flags') -eq '506' -and
+    (Get-RegValue 'HKCU:\Control Panel\Accessibility\ToggleKeys' 'Flags') -eq '58' -and
+    (Get-RegValue 'HKCU:\Control Panel\Accessibility\Keyboard Response' 'Flags') -eq '122'
 }
 
-Add-Opt AtlasTweaks games $true 'Твики из Atlas OS' 'Atlas OS tweaks' `
-    'Приоритет активному окну, без задержек меню и автозагрузки, быстрее выключение, без авто-перезагрузки и резерва 7 ГБ под обновления.' `
-    'Foreground priority, no menu/startup delays, faster shutdown, no forced restarts, no 7 GB reserved storage.' -Apply {
+Add-Opt AtlasTweaks games $false 'Твики из Atlas OS (экспериментально)' 'Atlas OS tweaks (experimental)' `
+    'Меняет планировщик, совместимость приложений, таймауты выключения и резерв обновлений. Прирост FPS не гарантирован; сокращённые таймауты могут прервать сохранение работы. Только для самостоятельного тестирования.' `
+    'Foreground priority, no menu/startup delays, faster shutdown, no forced restarts, no 7 GB reserved storage. No guaranteed FPS gain; shorter shutdown timeouts can interrupt unsaved work.' -Optional -Apply {
     Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl' 'Win32PrioritySeparation' 38
     Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile' 'SystemResponsiveness' 10
     Set-Reg 'HKLM:\SOFTWARE\Microsoft\FTH' 'Enabled' 0
@@ -150,7 +238,7 @@ Add-Opt DisableBackgroundApps games $true 'Запретить фоновые п�
 # Схема питания — раньше настроек USB и дисков: они меняют текущую схему
 Add-Opt UltimatePowerPlan games $false 'Схема «Максимальная производительность»' 'Ultimate Performance power plan' `
     'Прирост обычно нулевой, процессор греется сильнее. Не для ноутбуков от батареи.' `
-    'Usually no FPS gain, CPU runs hotter. Not for laptops on battery.' -Optional -Max -Laptop $false -Order 10 -Apply {
+    'Usually no FPS gain, CPU runs hotter. Not for laptops on battery.' -Optional -Laptop $false -Order 10 -Apply {
     $old = Get-ActiveScheme
     $guid = $null; $created = ''
     $existing = powercfg /list | Select-String 'e9a42b02-d5df-448d-aa00-03f14749eb61|Ultimate|Максимальная производительность'
@@ -166,9 +254,9 @@ Add-Opt UltimatePowerPlan games $false 'Схема «Максимальная п
     } else { Warn (T 'Схема недоступна на этом ПК, оставлена текущая' 'Plan not available on this PC, current plan kept') }
 } -Test { (powercfg /getactivescheme | Out-String) -match 'Ultimate|Максимальная' }
 
-Add-Opt DisableUsbPowerSaving games $true 'USB-устройства не засыпают' 'USB devices never sleep' `
-    'Мышь, клавиатура и гарнитура не отключаются для экономии энергии. На ноутбуке — только от сети.' `
-    'Mouse, keyboard and headset are never powered down. On laptops only while plugged in.' -Min -Apply {
+Add-Opt DisableUsbPowerSaving games $false 'USB-устройства не засыпают' 'USB devices never sleep' `
+    'Только при реальных отключениях USB-устройств. Не является универсальным ускорением; увеличивает расход энергии. На ноутбуке — только от сети.' `
+    'Use for actual USB disconnect problems. Not a general speed boost; increases power use. On laptops only while plugged in.' -Optional -Apply {
     Set-PowerIndex '2a737441-1930-4402-8d77-b2bebba308a3' '48e6b7a6-50f5-4782-a5d4-53bb8f07e226' 0 -AcOnly:$hw.IsLaptop
     $count = 0
     if (-not $hw.IsLaptop) {
@@ -188,16 +276,16 @@ Add-Opt DisableUsbPowerSaving games $true 'USB-устройства не зас�
     else { Ok ((T 'USB не засыпает (изменено устройств: {0})' 'USB never sleeps (devices changed: {0})') -f $count) }
 } -Test { (Get-PowerIndex '2a737441-1930-4402-8d77-b2bebba308a3' '48e6b7a6-50f5-4782-a5d4-53bb8f07e226').Ac -eq 0 }
 
-Add-Opt DiskNeverSleep games $true 'Диски не засыпают' 'Disks never sleep' `
-    'Против фризов при подгрузке игры. На ноутбуке — только от сети.' 'Prevents stutter when a game loads data. On laptops only while plugged in.' -Min -Apply {
+Add-Opt DiskNeverSleep games $false 'Диски не засыпают' 'Disks never sleep' `
+    'Для игр на HDD, если диск успевает заснуть и задерживает загрузку. Не ускоряет SSD. На ноутбуке — только от сети.' 'For games on HDDs that sleep and delay loading. Does not speed up SSDs. On laptops only while plugged in.' -Optional -Apply {
     Set-PowerIndex 'SUB_DISK' 'DISKIDLE' 0 -AcOnly:$hw.IsLaptop
     Ok (T 'Отключение дисков при простое выключено' 'Disk idle power-down disabled')
 } -Test { (Get-PowerIndex 'SUB_DISK' 'DISKIDLE').Ac -eq 0 }
 
-Add-Opt GpuMsiMode games $true 'MSI-режим для видеокарты' 'MSI mode for the GPU' `
-    'Режим прерываний с меньшими скачками задержки. Обновление драйвера NVIDIA обычно его сбрасывает — тогда запусти настройку снова.' `
-    'Interrupt mode with fewer latency spikes. NVIDIA driver updates usually reset it, so run setup again after one.' `
-    -Requires nvidia -Min -Order 70 -Apply {
+Add-Opt GpuMsiMode games $false 'MSI-режим для видеокарты' 'MSI mode for the GPU' `
+    'Принудительно задаёт MSI в реестре устройства. Поддержка зависит от драйвера; прирост не гарантирован. Для самостоятельного тестирования и отката при проблемах.' `
+    'Forces MSI in the device registry. Support depends on the driver; gains are not guaranteed. Benchmark and undo if problems occur.' `
+    -Requires nvidia -Optional -Order 70 -Apply {
     # После установки драйвера: он переписывает параметры устройства
     foreach ($g in @(Get-PnpDevice -PresentOnly -Class Display -ErrorAction Ignore | Where-Object { $_.InstanceId -match 'VEN_10DE' })) {
         $msi = "HKLM:\SYSTEM\CurrentControlSet\Enum\$($g.InstanceId)\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties"
@@ -211,15 +299,15 @@ Add-Opt GpuMsiMode games $true 'MSI-режим для видеокарты' 'MSI
 }
 
 Add-Opt DisableMemoryIntegrity games $false 'Выключить «Целостность памяти»' 'Turn off Memory Integrity' `
-    'До ~5% FPS, когда упираешься в процессор, но система защищена хуже.' `
-    'Up to ~5% FPS when CPU-bound, but the system is less protected.' -Optional -Max -Apply {
+    'Эффект зависит от оборудования и нагрузки. Снижает защиту от вредоносных драйверов. После перезагрузки сравни производительность, прежде чем оставлять выключенной.' `
+    'The effect depends on hardware and workload; reduces protection against malicious drivers. Restart and benchmark before deciding.' -Optional -Apply {
     Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity' 'Enabled' 0
     Ok (T 'Выключена (после перезагрузки)' 'Turned off (after restart)')
 } -Test { (Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity' 'Enabled') -eq 0 }
 
 Add-Opt ReduceSvchostRam games $false 'Меньше процессов служб' 'Fewer service processes' `
-    'Службы объединяются в меньше процессов — экономия ОЗУ. Штатная настройка Windows. Полезно при 8–16 ГБ.' `
-    'Services share fewer processes, saving RAM. A built-in Windows setting. Useful with 8-16 GB.' -Optional -Max -Apply {
+    'Объединяет службы в общие процессы и уменьшает их изоляцию. Польза для игр не гарантирована.' `
+    'Services share fewer processes, reducing isolation between services. No guaranteed gaming benefit.' -Optional -Apply {
     # Службы объединяются в общие процессы, если ОЗУ меньше порога (в КБ). Порог чуть больше ОЗУ = объединять всегда.
     $kb = [long][math]::Ceiling((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1KB) + 1024
     Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control' 'SvcHostSplitThresholdInKB' $kb
@@ -230,7 +318,7 @@ Add-Opt ReduceSvchostRam games $false 'Меньше процессов служ�
 Add-Opt DefenderGameExclusions games $false 'Исключения Defender для игр' 'Defender exclusions for games' `
     'Defender не проверяет папки с играми и кэш шейдеров: быстрее обновления и загрузка. Чуть меньше защиты.' `
     'Defender skips game folders and shader caches: faster updates and loading. Slightly less protection.' `
-    -Optional -Max -Order 70 -TestNeedsAdmin -Apply {
+    -Optional -Order 70 -TestNeedsAdmin -Apply {
     $paths = @(Get-SteamLibraries)
     # Типичные папки игр на всех локальных дисках
     foreach ($drv in Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3') {
@@ -277,7 +365,7 @@ Add-Opt NicPowerSaving network $true 'Сетевая карта без энер�
 
 Add-Opt NicNoInterruptModeration network $false 'Без Interrupt Moderation' 'No interrupt moderation' `
     'Задержка сети чуть ниже, процессор нагружен чуть больше.' 'Slightly lower network latency, slightly more CPU load.' `
-    -Optional -Requires ethernet -Max -Order 80 -Apply {
+    -Optional -Requires ethernet -Order 80 -Apply {
     foreach ($a in Get-WiredAdapters) {
         if (Set-NicProp $a '*InterruptModeration' '0') {
             if (-not $S.NicPowerSaving) { Restart-NetAdapter -Name $a.Name }

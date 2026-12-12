@@ -32,6 +32,9 @@ jobs:
       - name: Setup and undo end to end (mocked Windows)
         shell: pwsh
         run: ./tests/Flow.Tests.ps1
+      - name: Performance options and benchmark parser (mocked Windows)
+        shell: pwsh
+        run: ./tests/Performance.Tests.ps1
 
   windows:
     runs-on: windows-latest
@@ -43,6 +46,12 @@ jobs:
       - name: Setup and undo end to end in Windows PowerShell 5.1
         shell: powershell
         run: ./tests/Flow.Tests.ps1
+      - name: Performance options in Windows PowerShell 5.1
+        shell: powershell
+        run: ./tests/Performance.Tests.ps1
+      - name: Performance UI smoke tests
+        shell: powershell
+        run: ./tests/Performance-GUI.Tests.ps1
       - name: Windows tests (WPF, real registry)
         shell: powershell
         run: ./tests/Windows.Tests.ps1

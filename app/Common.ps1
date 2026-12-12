@@ -3,7 +3,7 @@
 #  Подключается во все скрипты комплекта через dot-source.
 # ==================================================================
 
-$OptVersion = '1.1.0'
+$OptVersion = '1.2.0'
 $OptRepo    = 'ma1teno/OptimizerPC'
 $OptAppDir  = $PSScriptRoot
 $OptData    = Join-Path $env:ProgramData 'OptimizerPC'   # журнал отката и список применённого
@@ -235,6 +235,7 @@ function Get-RequirementProblem([string]$req, $hw) {
         'ethernet' { if (-not $hw.HasEthernet) { return (T 'Нет проводной сетевой карты' 'No wired network adapter') } }
         'gpuaudio' { if (-not $hw.HasGpuAudio) { return (T 'Звук через видеокарту не найден' 'No GPU audio device found') } }
         'desktop'  { if ($hw.IsLaptop) { return (T 'Не для ноутбуков' 'Not for laptops') } }
+        'gameexe'  { if (-not (Test-GameExecutable $script:OptGameExecutable)) { return (T 'Сначала выбери .exe игры' 'Choose the game .exe first') } }
     }
     return $null
 }
@@ -284,6 +285,20 @@ $OptAppliedFile = Join-Path $OptData 'applied.json'
 
 function Read-UndoJournal {
     $j = Read-JsonFile $OptJournalFile
-    if ($j -and $j.Entries) { return @($j.Entries | Where-Object { $_ }) }
+    if ($j -and $j.Entries) {
+        $entries = @($j.Entries | Where-Object { $_ })
+        # В 1.1 GamingTweaks объединял несколько независимых настроек.
+        # Переносим только владельца записи: исходные значения для отката сохраняются.
+        foreach ($e in $entries) {
+            if ($e.Opt -ne 'GamingTweaks' -or $e.Type -ne 'reg') { continue }
+            if ($e.Path -like '*\Control\GraphicsDrivers' -and $e.Name -eq 'HwSchMode') { $e.Opt = 'HardwareGpuScheduling' }
+            elseif ($e.Path -like '*\DirectX\UserGpuPreferences' -and $e.Name -eq 'DirectXUserGlobalSettings') { $e.Opt = 'WindowedOptimizations' }
+            elseif (($e.Path -like '*\System\GameConfigStore' -and $e.Name -eq 'GameDVR_Enabled') -or
+                    ($e.Path -like '*\CurrentVersion\GameDVR' -and $e.Name -eq 'AppCaptureEnabled')) { $e.Opt = 'DisableGameRecording' }
+            elseif ($e.Path -like '*\Control Panel\Mouse' -and $e.Name -in 'MouseSpeed', 'MouseThreshold1', 'MouseThreshold2') { $e.Opt = 'DisableMouseAcceleration' }
+            elseif ($e.Path -like '*\Control Panel\Accessibility\*' -and $e.Name -eq 'Flags') { $e.Opt = 'DisableAccessibilityHotkeys' }
+        }
+        return $entries
+    }
     return @()
 }

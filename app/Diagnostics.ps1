@@ -138,6 +138,18 @@ function Get-Diagnostics($hw) {
         }
     } catch { Skip-LastError }
 
+    # --- Текущее давление на память: помогает отличить нехватку ресурсов от настроек ---
+    try {
+        $mem = Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory -ErrorAction Stop
+        if ($mem.CommitLimit -gt 0) {
+            $commit = [math]::Round(100 * $mem.CommittedBytes / $mem.CommitLimit)
+            $available = [math]::Round($mem.AvailableMBytes / 1024, 1)
+            $status = if ($commit -ge 90 -or $mem.AvailableMBytes -lt 1024) { 'warn' } else { 'ok' }
+            Add-D $status ((T 'Доступно ОЗУ: {0} ГБ; лимит выделения памяти занят на {1}%' 'Available RAM: {0} GB; commit limit used: {1}%') -f $available, $commit) `
+                (T 'Если предупреждение появляется во время игры: закрой лишние приложения, проверь файл подкачки и свободное место. Инструменты → «Что нагружает компьютер». Снимок в простое не показывает пиковую нагрузку в игре.' 'If this warning appears while gaming, close unused apps and check the page file and free space. Tools → "What is using your PC". An idle sample does not show peak in-game use.')
+        }
+    } catch { Skip-LastError }
+
     # --- Диск с системой ---
     try {
         $part = Get-Partition -DriveLetter ($env:SystemDrive.TrimEnd(':')) -ErrorAction Stop
@@ -173,7 +185,7 @@ function Get-Diagnostics($hw) {
     }
     try {
         $dg = Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -ErrorAction Stop
-        if (@($dg.SecurityServicesRunning) -contains 2) { Add-D 'info' (T 'Целостность памяти включена' 'Memory Integrity is on') (T 'Защищает от вредоносных драйверов, но может отнимать до ~5% FPS. Отключение — по желанию, в разделе «Игры».' 'Protects against malicious drivers but can cost up to ~5% FPS. Turning it off is optional, in "Gaming".') }
+        if (@($dg.SecurityServicesRunning) -contains 2) { Add-D 'info' (T 'Целостность памяти включена' 'Memory Integrity is on') (T 'Защищает от вредоносных драйверов. Влияние на игры зависит от системы; отключение выбирается вручную и требует сравнения после перезагрузки.' 'Protects against malicious drivers. Gaming impact varies by system; disabling is a manual choice that needs benchmarking after a restart.') }
     } catch { Skip-LastError }
     if ($hw.Build -lt 22000) { Add-D 'warn' (T 'Windows 10 больше не получает обновлений безопасности' 'Windows 10 no longer gets security updates') (T 'Поддержка закончилась в октябре 2025. Лучше перейти на Windows 11.' 'Support ended in October 2025. Moving to Windows 11 is recommended.') }
 

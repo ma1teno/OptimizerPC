@@ -5,6 +5,8 @@
 #  Запуск: pwsh ./tests/Lint.ps1  (нужен модуль PSScriptAnalyzer)
 # ==================================================================
 
+$ErrorActionPreference = 'Stop'
+if (-not (Get-Command Invoke-ScriptAnalyzer -ErrorAction Ignore)) { throw 'PSScriptAnalyzer is required. Install or import the module before running lint.' }
 $repo = Join-Path $PSScriptRoot '..'
 $app = Join-Path $repo 'app'
 $bad = 0
