@@ -16,15 +16,30 @@ function Add-OverviewRow([string]$label, [string]$detail, [string]$actionTitle, 
     $sp = New-Object System.Windows.Controls.StackPanel
     $sp.Margin = Thick 0 0 12 0
     $color = if ($attention) { '#F2C14E' } else { '#E8EAF0' }
-    [void]$sp.Children.Add((New-Text $label 15 $color 'SemiBold'))
+    if ($script:terminal) {
+        $card.Margin = Thick 0 0 0 0
+        $card.Padding = Thick 12 9 10 9
+        $card.BorderThickness = Thick 0 1 0 0
+        $prefix = if ($attention) { '[!] ' } else { ' >  ' }
+        [void]$sp.Children.Add((New-Text ($prefix + $label) 14 $color 'SemiBold'))
+    } else {
+        [void]$sp.Children.Add((New-Text $label 15 $color 'SemiBold'))
+    }
     $body = New-Text $detail 13 '#A8B1C4'
     $body.Margin = Thick 0 3 0 0
+    if ($script:terminal) { $body.Margin = Thick 30 3 0 0 }
     [void]$sp.Children.Add($body)
     [void]$grid.Children.Add($sp)
     $btn = New-OverviewButton $actionTitle $action
     $btn.VerticalAlignment = 'Center'
     $btn.Margin = Thick 0 0 0 0
     $btn.FontSize = 13
+    if ($script:terminal) {
+        $btn.Foreground = Brush '#64E5C6'
+        $btn.Background = Brush '#161E2C'
+        $btn.Content = '[ ' + $actionTitle + ' ]'
+        $btn.Padding = Thick 6 6 6 6
+    }
     if ($attention) { $card.BorderBrush = Brush '#554330' }
     [Windows.Controls.Grid]::SetColumn($btn, 1)
     [void]$grid.Children.Add($btn)
@@ -108,9 +123,15 @@ function Show-Overview {
     $card.BorderBrush = Brush '#265156'
     $card.Padding = Thick 22 0 6 0
     $grid = New-TwoColumns
-    $chip = $window.FindResource('Chip').LoadContent()
-    [Windows.Controls.Grid]::SetColumn($chip,1)
-    [void]$grid.Children.Add($chip)
+    if ($script:terminal) {
+        [void]$ui.List.Children.Add((New-ConsoleSummary $scan))
+        $card.Background = Brush '#151C29'
+        $card.Padding = Thick 16 0 16 0
+    } else {
+        $chip = $window.FindResource('Chip').LoadContent()
+        [Windows.Controls.Grid]::SetColumn($chip,1)
+        [void]$grid.Children.Add($chip)
+    }
     $sp = New-Object Windows.Controls.StackPanel
     $sp.VerticalAlignment = 'Center'
     $sp.Margin = Thick 0 16 0 10
@@ -122,7 +143,12 @@ function Show-Overview {
         elseif ($script:checkingOverview) { T 'Проверяем систему…' 'Checking your system…' }
         else { T 'Проверка системы' 'System check' }
     $head = New-Object Windows.Controls.WrapPanel
-    [void]$head.Children.Add((New-Text $title 21 '#F1F8FF' 'SemiBold'))
+    if ($script:terminal) {
+        [void]$head.Children.Add((New-Text ('> ' + $title.ToUpper() + ' _') 16 '#64E5C6' 'SemiBold'))
+        $sp.Margin = Thick 0 12 0 6
+    } else {
+        [void]$head.Children.Add((New-Text $title 21 '#F1F8FF' 'SemiBold'))
+    }
     if ($quick.Count) {
         [void]$head.Children.Add((New-Badge ((T 'Исправления · ' 'Fixes · ') + $quick.Count) '#214D4E' '#86F1D8'))
     }
@@ -157,12 +183,16 @@ function Show-Overview {
         [void]$ui.List.Children.Add((New-Text ((T 'Проверь перед запуском · ' 'Review before setup · ') + ($plan.Sensitive -join ', ')) 14 '#F2C14E'))
     }
     if (-not $scan) { return }
-    [void]$ui.List.Children.Add((New-GroupHeader ((T 'Состояние ПК   ·   ' 'PC status   ·   ') + $scan.Time)))
-    $ram = if ($null -ne $scan.Available) { "$($scan.Available) " + (T 'ГБ' 'GB') } else { '—' }
-    $hz = if ($scan.Displays.Count) { ($scan.Displays.Hz -join ' / ') + (T ' Гц' ' Hz') } else { '—' }
-    $cpuCap = if ($null -ne $scan.MaxCpu) { "$($scan.MaxCpu)%" } else { '—' }
-    $free = if ($null -ne $scan.FreeGB) { "$($scan.FreeGB) " + (T 'ГБ' 'GB') } else { '—' }
-    Add-MetricStrip @((T 'Доступно ОЗУ' 'Available RAM'),(T 'Предел CPU' 'CPU limit'),(T 'Дисплей' 'Display'),(T 'Свободно' 'Disk free')) @($ram,$cpuCap,$hz,$free) @(0xE950,0xE945,0xE7F4,0xEDA2)
+    if ($script:terminal) {
+        [void]$ui.List.Children.Add((New-GroupHeader (T '// ЖУРНАЛ ПРОВЕРКИ' '// SCAN LOG')))
+    } else {
+        [void]$ui.List.Children.Add((New-GroupHeader ((T 'Состояние ПК   ·   ' 'PC status   ·   ') + $scan.Time)))
+        $ram = if ($null -ne $scan.Available) { "$($scan.Available) " + (T 'ГБ' 'GB') } else { '—' }
+        $hz = if ($scan.Displays.Count) { ($scan.Displays.Hz -join ' / ') + (T ' Гц' ' Hz') } else { '—' }
+        $cpuCap = if ($null -ne $scan.MaxCpu) { "$($scan.MaxCpu)%" } else { '—' }
+        $free = if ($null -ne $scan.FreeGB) { "$($scan.FreeGB) " + (T 'ГБ' 'GB') } else { '—' }
+        Add-MetricStrip @((T 'Доступно ОЗУ' 'Available RAM'),(T 'Предел CPU' 'CPU limit'),(T 'Дисплей' 'Display'),(T 'Свободно' 'Disk free')) @($ram,$cpuCap,$hz,$free) @(0xE950,0xE945,0xE7F4,0xEDA2)
+    }
     $lastSetup = if ($scan.Build) { Read-JsonFile $OptAppliedFile }
     if ($lastSetup.Build -and $scan.Build -and $scan.Build -ne $lastSetup.Build) {
         Add-OverviewRow (T 'Изменилась сборка Windows' 'Windows build changed') (T 'Сверь сохранённые настройки после обновления системы.' 'Verify saved settings after the system update.') (T 'Сверить' 'Verify') $ToolVerify $true

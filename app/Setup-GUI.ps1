@@ -30,6 +30,7 @@ try {
 . (Join-Path $root 'Options.ps1')
 . (Join-Path $root 'StartupApps.ps1')
 . (Join-Path $root 'Performance-GUI.ps1')
+. (Join-Path $root 'Appearance.ps1')
 . (Join-Path $root 'Overview.ps1')
 . (Join-Path $root 'Studio.ps1')
 . (Join-Path $root 'Utilities.ps1')
@@ -54,24 +55,46 @@ $hw = Get-HwInfo
 #  Внешний вид
 # ------------------------------------------------------------------
 $styles = @'
+    <Style x:Key="Swatch" TargetType="RadioButton">
+      <Setter Property="Margin" Value="4"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Frame" BorderThickness="1" BorderBrush="{DynamicResource Edge}" Background="{TemplateBinding Background}" Padding="14,12">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="Mark" Text="[ ]" FontFamily="Consolas" Margin="0,0,9,0"/>
+                <ContentPresenter/>
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Subtle}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Mark" Property="Text" Value="[x]"/>
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="Toggle" TargetType="CheckBox">
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
             <Grid Width="46" Height="26">
-              <Border x:Name="Track" CornerRadius="13" Background="#2A2F3B"/>
+              <Border x:Name="Track" CornerRadius="13" Background="{DynamicResource Dim}"/>
               <Ellipse x:Name="Knob" Width="20" Height="20" Fill="#C9CEDA" HorizontalAlignment="Left" Margin="3,0,0,0"/>
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Track" Property="Background" Value="#46CDB0"/>
-                <Setter TargetName="Knob" Property="Fill" Value="#0A2827"/>
+                <Setter TargetName="Track" Property="Background" Value="{DynamicResource Highlight}"/>
+                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource Negative}"/>
                 <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
                 <Setter TargetName="Knob" Property="Margin" Value="0,0,3,0"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="Track" Property="Background" Value="#1E222B"/>
+                <Setter TargetName="Track" Property="Background" Value="{DynamicResource Dim}"/>
                 <Setter TargetName="Knob" Property="Fill" Value="#3A3F4B"/>
               </Trigger>
             </ControlTemplate.Triggers>
@@ -81,14 +104,14 @@ $styles = @'
     </Style>
 
     <Style x:Key="Btn" TargetType="Button">
-      <Setter Property="Foreground" Value="#E8EAF0"/>
-      <Setter Property="Background" Value="#243044"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+      <Setter Property="Background" Value="{DynamicResource ControlFill}"/>
       <Setter Property="Padding" Value="18,10"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="B" CornerRadius="8" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+            <Border x:Name="B" CornerRadius="{DynamicResource ControlRadius}" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
@@ -107,18 +130,18 @@ $styles = @'
           <ControlTemplate TargetType="ListBoxItem">
             <StackPanel Margin="0,0,2,2">
               <TextBlock x:Name="Heading" Visibility="Collapsed"
-                         Foreground="#8B9EBB" FontSize="11" FontWeight="SemiBold" Margin="13,8,0,8"/>
-              <Border x:Name="B" CornerRadius="8" Background="Transparent">
+                         Foreground="{DynamicResource Subtle}" FontSize="11" FontWeight="SemiBold" Margin="13,8,0,8"/>
+              <Border x:Name="B" CornerRadius="{DynamicResource ControlRadius}" Background="Transparent">
                 <Grid>
-                  <Border x:Name="Accent" Background="#62E9C9" Width="3" Height="18" CornerRadius="2" HorizontalAlignment="Left" Visibility="Hidden"/>
-                  <ContentPresenter Margin="13,8,10,8"/>
+                  <Border x:Name="Accent" Background="{DynamicResource Highlight}" Width="3" Height="18" CornerRadius="2" HorizontalAlignment="Left" Visibility="Hidden"/>
+                  <ContentPresenter Margin="10,7,9,7"/>
                 </Grid>
               </Border>
             </StackPanel>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#1C2637"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
               <Trigger Property="IsSelected" Value="True">
-                <Setter TargetName="B" Property="Background" Value="#163639"/>
+                <Setter TargetName="B" Property="Background" Value="{DynamicResource Pressed}"/>
                 <Setter TargetName="Accent" Property="Visibility" Value="Visible"/>
               </Trigger>
               <DataTrigger Binding="{Binding Content.Tag, RelativeSource={RelativeSource Self}}" Value="workspace">
@@ -141,8 +164,8 @@ $styles = @'
         <Setter.Value>
           <ControlTemplate TargetType="ProgressBar">
             <Grid>
-              <Border x:Name="PART_Track" CornerRadius="4" Background="#20242E"/>
-              <Border x:Name="PART_Indicator" CornerRadius="4" Background="#3982D6" HorizontalAlignment="Left"/>
+              <Border x:Name="PART_Track" CornerRadius="4" Background="{DynamicResource ControlFill}"/>
+              <Border x:Name="PART_Indicator" CornerRadius="4" Background="{DynamicResource Pressed}" HorizontalAlignment="Left"/>
             </Grid>
           </ControlTemplate>
         </Setter.Value>
@@ -160,7 +183,7 @@ $styles = @'
                 <Thumb>
                   <Thumb.Template>
                     <ControlTemplate TargetType="Thumb">
-                      <Border CornerRadius="4" Background="#343947"/>
+                      <Border CornerRadius="4" Background="{DynamicResource Dim}"/>
                     </ControlTemplate>
                   </Thumb.Template>
                 </Thumb>
@@ -176,10 +199,18 @@ $styles = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="OptimizerPC" Width="1180" Height="810" MinWidth="900" MinHeight="600"
-        WindowStartupLocation="CenterScreen" Background="#0E1015" Foreground="#E8EAF0"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource Ink}" Foreground="{DynamicResource TextMain}"
         FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
   <Window.Resources>
 $styles
+    <DataTemplate x:Key="TerminalArt">
+      <Viewbox Width="126" Height="98" IsHitTestVisible="False">
+        <Grid Width="180" Height="140" ClipToBounds="True">
+          <Canvas Opacity=".46"/>
+          <TextBlock FontFamily="Consolas" FontSize="13" FontWeight="Bold" LineHeight="12" LineStackingStrategy="BlockLineHeight" Foreground="{DynamicResource Highlight}" HorizontalAlignment="Center" VerticalAlignment="Center" xml:space="preserve">                .:++#&#10;          .:+###@@@@@&#10;   .:++#  #@@@@@@@@@@&#10; +#@@@@@  #@@@@@@@@@@&#10; #@@@@@@  #@@@@@@@@@@&#10; .......  ...........&#10; #@@@@@@  #@@@@@@@@@@&#10; +#@@@@@  #@@@@@@@@@@&#10;   ·:++#  #@@@@@@@@@@&#10;          ·:+###@@@@@&#10;                ·:++#</TextBlock>
+        </Grid>
+      </Viewbox>
+    </DataTemplate>
     <DataTemplate x:Key="Chip">
       <Viewbox Width="206" Height="140" IsHitTestVisible="False">
         <Canvas Width="240" Height="164">
@@ -216,7 +247,16 @@ $styles
     </DataTemplate>
   </Window.Resources>
 
-  <Grid Background="#0C1018">
+  <Grid Background="{DynamicResource Ink}">
+    <Grid x:Name="Texture" IsHitTestVisible="False" Opacity=".42">
+      <Grid.Background>
+        <DrawingBrush TileMode="Tile" Viewport="0,0,20,20" ViewportUnits="Absolute" Viewbox="0,0,20,20" ViewboxUnits="Absolute">
+          <DrawingBrush.Drawing>
+            <GeometryDrawing Brush="#427661" Geometry="M 0,0 H 1 V 1 H 0 Z"/>
+          </DrawingBrush.Drawing>
+        </DrawingBrush>
+      </Grid.Background>
+    </Grid>
     <Grid x:Name="MainPanel">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="232"/>
@@ -228,19 +268,33 @@ $styles
         <RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
 
-      <Border Grid.RowSpan="3" Background="#111722" BorderBrush="#222C3B" BorderThickness="0,0,1,0"/>
+      <Border Grid.RowSpan="3" Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Edge}" BorderThickness="0,0,1,0"/>
       <StackPanel Orientation="Horizontal" Margin="22,0,0,0" VerticalAlignment="Center">
-        <Viewbox Width="32" Height="32">
+        <Border x:Name="TerminalMark" BorderThickness="1" BorderBrush="{DynamicResource Highlight}" Width="39" Height="33">
+          <TextBlock Text="&gt;_" VerticalAlignment="Center" FontFamily="Consolas" Foreground="{DynamicResource Highlight}" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center"/>
+        </Border>
+        <Viewbox x:Name="ClassicMark" Width="32" Height="32">
           <Canvas Width="32" Height="32">
             <Path Fill="#60E5C5" Data="M 1,17 L 10,3 L 29,3 L 24,10 L 14,10 L 9,17 L 13,23 L 8,30 Z"/>
             <Path Fill="#7BA9FF" Data="M 12,29 L 22,14 L 31,14 L 21,29 Z"/>
           </Canvas>
         </Viewbox>
-        <TextBlock x:Name="AppTitle" FontSize="20" FontWeight="SemiBold" Margin="9,0,0,1" VerticalAlignment="Center"/>
-        <TextBlock x:Name="AppVer" FontSize="11" Foreground="#98A9C3" Margin="7,5,0,0" VerticalAlignment="Center"/>
+        <TextBlock Foreground="{DynamicResource TextMain}" x:Name="AppTitle" FontSize="20" FontWeight="SemiBold" Margin="9,0,0,1" VerticalAlignment="Center"/>
+        <TextBlock x:Name="AppVer" FontSize="11" Foreground="{DynamicResource Subtle}" Margin="7,5,0,0" VerticalAlignment="Center"/>
       </StackPanel>
-      <ListBox x:Name="Nav" Grid.Row="1" Margin="12,0,10,6" Padding="0" Background="Transparent" BorderThickness="0"
+      <DockPanel Grid.Row="1">
+        <Border x:Name="ClockPanel" DockPanel.Dock="Top" BorderThickness="0,1" BorderBrush="{DynamicResource Edge}" Margin="16,0,16,6" Padding="0,6,0,7">
+          <StackPanel>
+            <Grid>
+              <TextBlock Text="LOCAL TIME" FontSize="11" Foreground="{DynamicResource Subtle}"/>
+              <TextBlock x:Name="Calendar" HorizontalAlignment="Right" FontSize="11" Foreground="{DynamicResource Subtle}"/>
+            </Grid>
+            <TextBlock x:Name="Clock" FontSize="38" Foreground="{DynamicResource Highlight}" HorizontalAlignment="Center"/>
+          </StackPanel>
+        </Border>
+      <ListBox x:Name="Nav" Margin="12,0,10,6" Padding="0" Background="Transparent" BorderThickness="0"
                ItemContainerStyle="{StaticResource Nav}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+      </DockPanel>
 
       <Grid Grid.Column="1" Margin="24,16,24,17">
         <Grid.ColumnDefinitions>
@@ -248,20 +302,22 @@ $styles
           <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
         <StackPanel Margin="0,0,12,0">
+          <TextBlock x:Name="ShellPath" FontSize="11" Margin="0,0,0,3" Foreground="{DynamicResource Highlight}"/>
           <TextBlock x:Name="CatTitle" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"/>
-          <TextBlock x:Name="SysLine" Foreground="#A1B1C9" FontSize="13" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+          <TextBlock x:Name="SysLine" Foreground="{DynamicResource Subtle}" FontSize="13" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Height="36">
+          <Button x:Name="BtnTheme" Style="{StaticResource Btn}" FontFamily="Segoe MDL2 Assets" FontSize="16" Content="&#xE790;" Foreground="{DynamicResource Highlight}" Padding="10,6" Margin="0,0,8,0"/>
           <Button x:Name="BtnUpdate" Style="{StaticResource Btn}" Padding="10,4" Margin="0,0,8,0" Background="#3A2F12" Foreground="#F2C14E" Visibility="Collapsed"/>
-          <Border Background="#161E2C" BorderBrush="#2B374B" BorderThickness="1" CornerRadius="9" Padding="11,0,4,0" Margin="0,0,10,0">
-            <Grid Width="171">
-              <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Foreground="#A1B2CC"/>
-              <TextBlock x:Name="Placeholder" Foreground="#A1B2CC" VerticalAlignment="Center" Margin="23,0,0,0" IsHitTestVisible="False" FontSize="13"/>
+          <Border Background="{DynamicResource Input}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="{DynamicResource ControlRadius}" Padding="11,0,4,0" Margin="0,0,10,0">
+            <Grid Width="145">
+              <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Foreground="{DynamicResource Subtle}"/>
+              <TextBlock x:Name="Placeholder" Foreground="{DynamicResource Subtle}" VerticalAlignment="Center" Margin="23,0,0,0" IsHitTestVisible="False" FontSize="13"/>
               <TextBox x:Name="Search" Margin="21,0,27,0" VerticalContentAlignment="Center" Foreground="White" Background="Transparent" BorderThickness="0" CaretBrush="White" MaxLength="80"/>
               <Button x:Name="ClearSearch" Style="{StaticResource Btn}" Background="Transparent" FontFamily="Segoe MDL2 Assets" Content="&#xE711;" FontSize="12" HorizontalAlignment="Right" Padding="7,6" Visibility="Collapsed"/>
             </Grid>
           </Border>
-          <Border Background="#161E2C" CornerRadius="9" Padding="3">
+          <Border Background="{DynamicResource Input}" CornerRadius="{DynamicResource ControlRadius}" Padding="3">
             <StackPanel Orientation="Horizontal">
               <Button x:Name="BtnRu" Style="{StaticResource Btn}" FontSize="12" Content="RU" Padding="10,5"/>
               <Button x:Name="BtnEn" Style="{StaticResource Btn}" FontSize="12" Content="EN" Padding="10,5"/>
@@ -273,7 +329,7 @@ $styles
         <StackPanel x:Name="List"/>
       </ScrollViewer>
 
-      <Border Grid.Row="2" Grid.ColumnSpan="2" Background="#111722" BorderBrush="#253042" BorderThickness="0,1,0,0"/>
+      <Border Grid.Row="2" Grid.ColumnSpan="2" Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Edge}" BorderThickness="0,1,0,0"/>
       <Grid Grid.Row="2" Margin="16,12">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*"/>
@@ -281,7 +337,7 @@ $styles
         </Grid.ColumnDefinitions>
         <Button x:Name="BtnPlan" Style="{StaticResource Btn}" Padding="8,9">
           <StackPanel Orientation="Horizontal">
-            <TextBlock FontFamily="Segoe MDL2 Assets" Foreground="#65E6C7" Text="&#xE9D5;" VerticalAlignment="Center" Margin="0,0,9,0"/>
+            <TextBlock FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource Highlight}" Text="&#xE9D5;" VerticalAlignment="Center" Margin="0,0,9,0"/>
             <TextBlock x:Name="Summary" FontWeight="SemiBold" FontSize="13"/>
           </StackPanel>
         </Button>
@@ -293,15 +349,15 @@ $styles
           <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
         <WrapPanel VerticalAlignment="Center">
-          <TextBlock x:Name="PresetLabel" FontSize="13" Foreground="#A2B0C7" VerticalAlignment="Center" Margin="0,0,10,0"/>
+          <TextBlock x:Name="PresetLabel" FontSize="13" Foreground="{DynamicResource Subtle}" VerticalAlignment="Center" Margin="0,0,10,0"/>
           <Button x:Name="BtnMin" Style="{StaticResource Btn}" FontSize="13" Padding="12,9" Margin="0,0,5,0"/>
           <Button x:Name="BtnDefaults" Style="{StaticResource Btn}" FontSize="13" Padding="12,9" Margin="0,0,5,0"/>
           <Button x:Name="BtnMax" Style="{StaticResource Btn}" FontSize="13" Padding="12,9" Margin="0,0,5,0"/>
         </WrapPanel>
-        <Button x:Name="BtnRun" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource Btn}" Background="#64E5C6" Foreground="#092422" FontWeight="SemiBold"/>
+        <Button x:Name="BtnRun" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource Btn}" Background="{DynamicResource Highlight}" Foreground="{DynamicResource Negative}" FontWeight="SemiBold"/>
       </Grid>
     </Grid>
-      <Border x:Name="RunPanel" Margin="24" CornerRadius="14" Background="#171A22" Visibility="Collapsed">
+      <Border x:Name="RunPanel" Margin="24" CornerRadius="{DynamicResource ControlRadius}" Background="{DynamicResource Surface}" Visibility="Collapsed">
         <Grid Margin="24,20,24,20">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -312,10 +368,10 @@ $styles
             <RowDefinition Height="Auto"/>
           </Grid.RowDefinitions>
           <TextBlock x:Name="RunTitle" Grid.Row="0" FontSize="20" FontWeight="SemiBold"/>
-          <TextBlock x:Name="RunStep" Grid.Row="1" Foreground="#A2B0C7" Margin="0,6,0,12" TextWrapping="Wrap"/>
+          <TextBlock x:Name="RunStep" Grid.Row="1" Foreground="{DynamicResource Subtle}" Margin="0,6,0,12" TextWrapping="Wrap"/>
           <ProgressBar x:Name="RunBar" Grid.Row="2" Style="{StaticResource Bar}" Minimum="0" Maximum="1" Value="0"/>
-          <TextBlock x:Name="RunSub" Grid.Row="3" Foreground="#5D6375" FontSize="12" Margin="0,6,0,10"/>
-          <Border Grid.Row="4" CornerRadius="10" Background="#12151C" Padding="14,10">
+          <TextBlock x:Name="RunSub" Grid.Row="3" Foreground="{DynamicResource Subtle}" FontSize="12" Margin="0,6,0,10"/>
+          <Border Grid.Row="4" CornerRadius="{DynamicResource ControlRadius}" Background="{DynamicResource Ink}" Padding="14,10">
             <ScrollViewer x:Name="RunScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <StackPanel x:Name="RunLog"/>
             </ScrollViewer>
@@ -323,7 +379,7 @@ $styles
           <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
             <Button x:Name="BtnReport" Style="{StaticResource Btn}" Margin="0,0,10,0" Visibility="Collapsed"/>
             <Button x:Name="BtnBack" Style="{StaticResource Btn}" Margin="0,0,10,0" Visibility="Collapsed"/>
-            <Button x:Name="BtnRestart" Style="{StaticResource Btn}" Background="#3982D6" Foreground="White" FontWeight="SemiBold" Visibility="Collapsed"/>
+            <Button x:Name="BtnRestart" Style="{StaticResource Btn}" Background="{DynamicResource Pressed}" Foreground="White" FontWeight="SemiBold" Visibility="Collapsed"/>
           </StackPanel>
         </Grid>
       </Border>
@@ -338,20 +394,23 @@ $window.MinHeight = [math]::Min($window.MinHeight,$area.Height)
 $window.Width = [math]::Min($window.Width,$area.Width)
 $window.Height = [math]::Min($window.Height,$area.Height)
 $ui = @{}
-foreach ($n in 'AppTitle','ClearSearch','BtnPlan','BtnClear','Search','Placeholder', 'AppVer', 'SysLine', 'BtnUpdate', 'BtnRu', 'BtnEn', 'MainPanel', 'Nav', 'CatTitle', 'Scroll', 'List',
+foreach ($n in 'AppTitle','ClockPanel','Clock','Calendar','Texture','ShellPath','ClassicMark','TerminalMark','BtnTheme','ClearSearch','BtnPlan','BtnClear','Search','Placeholder', 'AppVer', 'SysLine', 'BtnUpdate', 'BtnRu', 'BtnEn', 'MainPanel', 'Nav', 'CatTitle', 'Scroll', 'List',
                'RunPanel', 'RunTitle', 'RunStep', 'RunBar', 'RunSub', 'RunScroll', 'RunLog', 'BtnReport', 'BtnBack', 'BtnRestart',
                'Summary', 'BottomBar', 'PresetLabel', 'BtnMin', 'BtnDefaults', 'BtnMax', 'BtnRun') { $ui[$n] = $window.FindName($n) }
 $bc = New-Object System.Windows.Media.BrushConverter
 try { $window.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([Uri](Join-Path $root 'app.ico')) } catch { $null = $_ }
 
-function Brush([string]$c) { $bc.ConvertFromString($c) }
+function Brush([string]$c) {
+    if ($script:colorMap -and $script:colorMap[$c]) { $c = $script:colorMap[$c] }
+    $bc.ConvertFromString($c)
+}
 function Thick([double]$l, [double]$t, [double]$r, [double]$b) { [System.Windows.Thickness]::new($l, $t, $r, $b) }
 
 # Отдельное окно в том же стиле (диагностика, автозагрузка, откат)
 function New-SubWindow([string]$title, [int]$w, [int]$h) {
     $sw = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader ([xml]@"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="$w" Height="$h" Background="#0E1015" Foreground="#E8EAF0" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
+        Width="$w" Height="$h" Background="{DynamicResource Ink}" Foreground="{DynamicResource TextMain}" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
   <Window.Resources>
 $styles
   </Window.Resources>
@@ -359,6 +418,7 @@ $styles
 "@)))
     $sw.Width = [math]::Min($sw.Width,[Windows.SystemParameters]::WorkArea.Width)
     $sw.Height = [math]::Min($sw.Height,[Windows.SystemParameters]::WorkArea.Height)
+    Set-ThemeResources $sw
     $sw.Title = $title; $sw.Owner = $window
     $sw.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterOwner
     if ($window.Icon) { $sw.Icon = $window.Icon }
@@ -411,15 +471,17 @@ $saved = Read-JsonFile $choiceFile
 if ($saved) { foreach ($prop in $saved.PSObject.Properties) { if ($prop.Name -notlike 'Pause*' -and $prop.Value -is [bool] -and $state.ContainsKey($prop.Name) -and -not $problem[$prop.Name]) { $state[$prop.Name] = [bool]$prop.Value } } }
 
 function Save-Choice { try { Write-JsonFile $choiceFile $state } catch { $null = $_ } }
-function Save-Pref { try { Write-JsonFile $prefFile @{ Lang = $global:OptLang; AutoFetch = $script:autoFetch; GameExecutable = $script:OptGameExecutable } } catch { $null = $_ } }
+function Save-Pref { try { Write-JsonFile $prefFile @{ Lang = $global:OptLang; AutoFetch = $script:autoFetch; GameExecutable = $script:OptGameExecutable; Theme = $script:themeName; Rain = $script:rainEnabled } } catch { $null = $_ } }
 
 function Get-SystemLine {
     try {
+        $script:systemParts = @()
         $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name -replace '\(R\)|\(TM\)|CPU|Processor|\d+-Core', '' -replace '\s+', ' '
         $gpu = ($hw.Gpus | ForEach-Object { $_.Name -replace 'NVIDIA GeForce |AMD Radeon\(TM\) |\(R\)' }) -join ' + '
         $os  = (Get-CimInstance Win32_OperatingSystem).Caption -replace 'Майкрософт |Microsoft ', ''
         $kind = if ($hw.IsLaptop) { T 'Ноутбук' 'Laptop' } else { T 'ПК' 'Desktop' }
-        return ("{0} · {1} · {2} · {3} {4} · {5}" -f $kind, $cpu.Trim(), $gpu, $hw.RamGB, (T 'ГБ ОЗУ' 'GB RAM'), $os)
+        $script:systemParts = @($kind,$cpu.Trim(),$gpu,("$($hw.RamGB) " + (T 'ГБ ОЗУ' 'GB RAM')),$os)
+        return ($script:systemParts -join ' · ')
     } catch { return 'Windows' }
 }
 
@@ -433,6 +495,7 @@ function New-Text([string]$text, [double]$size, [string]$color, [string]$weight 
 function New-Badge([string]$text, [string]$bg, [string]$fg) {
     $b = New-Object System.Windows.Controls.Border
     $b.CornerRadius = [System.Windows.CornerRadius]::new(6); $b.Padding = Thick 7 1 7 1; $b.Margin = Thick 10 0 0 0
+    if ($script:terminal) { $b.CornerRadius = [Windows.CornerRadius]::new(1) }
     $b.Background = Brush $bg; $b.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
     $b.Child = (New-Text $text 11 $fg)
     return $b
@@ -440,6 +503,7 @@ function New-Badge([string]$text, [string]$bg, [string]$fg) {
 function New-Card {
     $card = New-Object System.Windows.Controls.Border
     $card.CornerRadius = [System.Windows.CornerRadius]::new(12); $card.Padding = Thick 16 12 16 12; $card.Margin = Thick 0 0 0 8
+    if ($script:terminal) { $card.CornerRadius = [Windows.CornerRadius]::new(1) }
     $card.Background = Brush '#151C29'
     $card.BorderBrush = Brush '#243044'
     $card.BorderThickness = Thick 1 1 1 1
@@ -1110,6 +1174,8 @@ function Show-Current {
     $i = $ui.Nav.SelectedIndex
     if ($i -lt 0) { return }
     $query = $ui.Search.Text.Trim()
+    $location = if ($query) { 'search' } else { $navKeys[$i] }
+    $ui.ShellPath.Text = "OPTIMIZERPC  //  ~/$location"
     if ($query) {
         $ui.List.Children.Clear()
         $hits = @($Options | Where-Object { ($_.Name,$_.Ru,$_.En,$_.DescRu,$_.DescEn -join ' ').IndexOf($query,[StringComparison]::OrdinalIgnoreCase) -ge 0 })
@@ -1138,7 +1204,10 @@ function Show-Current {
 # ------------------------------------------------------------------
 function Apply-Lang {
     $window.Title = (T 'Оптимизация ПК' 'PC Optimizer') + " $OptVersion"
-    $ui.AppTitle.Text = 'OptimizerPC'
+    $ui.AppTitle.Text = if ($script:terminal) { 'OPTIMIZERPC' } else { 'OptimizerPC' }
+    $ui.BtnTheme.Content = if ($script:terminal) { T '[ ТЕМА ]' '[ THEME ]' } else { [string][char]0xE790 }
+    $ui.BtnTheme.ToolTip = T 'Оформление' 'Appearance'
+    [Windows.Automation.AutomationProperties]::SetName($ui.BtnTheme,$ui.BtnTheme.ToolTip)
     $ui.Placeholder.Text = T 'Поиск  ·  Ctrl+F' 'Search  ·  Ctrl+F'
     $ui.AppVer.Text = $OptVersion
     $ui.SysLine.Text = Get-SystemLine
@@ -1190,6 +1259,14 @@ $ui.Nav.Add_PreviewMouseLeftButtonDown({ param($sourceControl,$mouseEvent)
     }
 })
 $ui.ClearSearch.Add_Click({ $ui.Search.Clear(); [void]$ui.Search.Focus() })
+$script:clockTimer = New-Object Windows.Threading.DispatcherTimer
+$script:clockTimer.Interval = [timespan]::FromSeconds(1)
+$script:clockTimer.Add_Tick({ Update-ConsoleClock })
+$window.Add_Closed({ $script:clockTimer.Stop() })
+$ui.BtnTheme.Add_Click({ Show-Appearance })
+$window.Add_Activated({ Update-DigitalRain; Update-ConsoleClock })
+$window.Add_Deactivated({ Update-DigitalRain; Update-ConsoleClock })
+$window.Add_StateChanged({ Update-DigitalRain; Update-ConsoleClock })
 $ui.BtnPlan.Add_Click({ Show-Plan })
 $ui.BtnClear.Add_Click({ Set-QuickSelection @() })
 $ui.Search.Add_TextChanged({
@@ -1259,6 +1336,7 @@ $window.Add_Closing({ param($s, $e)
 })
 $window.Add_ContentRendered({ Start-StateCheck; Start-OverviewScan; Start-UpdateCheck })
 
+Set-Appearance
 $ui.Nav.SelectedIndex = 0
 Apply-Lang
 [void]$window.ShowDialog()

@@ -9,6 +9,8 @@ $source = $source.Replace('$hw = Get-HwInfo','$hw = @{ Build = 26100; Edition = 
 $source = $source.Replace('function Get-SystemLine {','function Get-SystemLine { return "Test PC";')
 $source = $source.Replace('$ErrorActionPreference = ''Continue''','$ErrorActionPreference = ''Stop''')
 $source = $source.Replace('    Show-Fatal $_','    throw').Replace('[void]$window.ShowDialog()', '$null = $window.Title')
+# The off-screen host never owns a native window.
+$source = $source.Replace('$sw.Owner = $window','$sw.Owner = $null')
 $global:OptLang = 'ru'
 . ([scriptblock]::Create($source))
 $OptJournalFile = Join-Path $testCfg 'undo.json'
@@ -19,6 +21,38 @@ $script:live = @{ Done=$true; Series=@(
 $script:runs = @([pscustomobject]@{ Csv='20261212-120000-test.csv'; Stats=@{ Application='fixture.exe'; AverageFps=120; Low1Fps=72; Low01Fps=50; P99Ms=14 } })
 function Test-CaptureTool { return $false }
 $script:overview = [pscustomobject]@{ FreeGB=25; PageOff=$true; Time='10:00'; Displays=@(); Recorders=@(); Available=8; Commit=55; MaxCpu=100 }
+Check 'defaults to Matrix for existing preferences without a theme' ($script:themeName -eq 'Matrix' -and $script:rainEnabled)
+$picker = New-AppearancePanel
+$picker.Tiles.Children[3].IsChecked = $true
+Check 'classic disables digital rain' (-not $picker.Rain.IsEnabled)
+$picker.Tiles.Children[2].IsChecked = $true
+Check 'terminal restores rain control' $picker.Rain.IsEnabled
+$script:systemParts = @('PC','CPU model','GPU model','16 GB','Windows 11')
+foreach ($theme in 'Classic','Ice','Amber','Matrix') {
+    $script:themeName = $theme
+    Set-Appearance
+    Apply-Lang
+    Open-WorkspacePage 'overview'
+    $window.Content.Measure([Windows.Size]::new(884,560))
+    $window.Content.Arrange([Windows.Rect]::new(0,0,884,560))
+    $window.Content.UpdateLayout()
+    Check "accent follows $theme" ($ui.BtnRun.Background.Color -eq [Windows.Media.ColorConverter]::ConvertFromString($script:palettes[$theme][0]))
+    Check "layout follows $theme" (($ui.ClockPanel.Visibility -eq 'Visible') -eq ($theme -ne 'Classic'))
+    $dialog = New-SubWindow 'test' 410 360
+    Check "dialogs follow $theme" ($dialog.FontFamily.Source -eq $window.FontFamily.Source)
+    $dialog.Close()
+}
+Set-RainMotion $script:rainCanvas $true
+Check 'animation starts on the decorative layer' $script:rainCanvas.Children[0].RenderTransform.HasAnimatedProperties
+Update-DigitalRain
+Check 'inactive dashboard stops animation and clock' (-not $script:rainCanvas.Children[0].RenderTransform.HasAnimatedProperties -and -not $script:clockTimer.IsEnabled)
+$script:rainEnabled = $false
+Show-Overview
+Check 'rain can be removed entirely' ($script:rainCanvas.Children.Count -eq 0)
+function Write-JsonFile($path,$obj) { if ($path -eq $prefFile) { $script:testPreferences = $obj } }
+Save-Pref
+Check 'saves appearance with user preferences' ($script:testPreferences.Theme -eq 'Matrix' -and $script:testPreferences.Rain -eq $false -and $script:testPreferences.Lang -eq $global:OptLang -and $script:testPreferences.ContainsKey('AutoFetch'))
+$script:rainEnabled = $true
 foreach ($language in 'ru','en') {
     $global:OptLang = $language
     Apply-Lang
