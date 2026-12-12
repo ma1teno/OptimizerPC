@@ -14,11 +14,11 @@ $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference    = 'SilentlyContinue'
 $Host.UI.RawUI.WindowTitle = (T 'Оптимизация ПК — проверка результата' 'PC Optimizer - verify')
 
-$sOK = 'OK'; $sNo = T 'НЕТ' 'NO'
+$sInfo = 'INFO'; $sOK = 'OK'; $sNo = T 'НЕТ' 'NO'
 $results = New-Object System.Collections.ArrayList
 function Add-Result($status, $what, $detail) {
     [void]$results.Add([pscustomobject]@{ Status = $status; What = $what; Detail = $detail })
-    Write-Host ("[{0,-4}] {1}" -f $status, $what) -ForegroundColor $(if ($status -eq $sOK) { 'Green' } else { 'Red' })
+    Write-Host ("[{0,-4}] {1}" -f $status, $what) -ForegroundColor $(if ($status -eq $sOK) { 'Green' } elseif ($status -eq $sInfo) { 'Cyan' } else { 'Red' })
     if ($detail) { Write-Host "       $detail" -ForegroundColor DarkGray }
 }
 
@@ -35,6 +35,10 @@ foreach ($o in $Options | Where-Object { $_.Kind -ne 'Program' }) {
     if (-not ($applied.Toggles -and [bool]$applied.Toggles.($o.Name)) -and $journalNames -notcontains $o.Name) { continue }
     $res = Test-OptApplied $o
     if ($null -eq $res) { continue }
+    if ($o.Name -like 'Pause*' -and -not $res) {
+        Add-Result $sInfo (Get-OptTitle $o) (T 'Временная остановка завершилась.' 'Temporary pause ended.')
+        continue
+    }
     if ($res) { Add-Result $sOK (Get-OptTitle $o) }
     else { Add-Result $sNo (Get-OptTitle $o) (T 'Не применилось — запусти настройку ещё раз или включи вручную' 'Not applied: run setup again or set it manually') }
 }

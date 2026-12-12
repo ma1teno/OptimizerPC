@@ -23,9 +23,9 @@ function Test-ExplorerRestart($names) {
 function Get-QuickFixes($scan) {
     # Never infer a problem from an unreadable or missing value.
     if ($scan.GameOff) { 'GamingTweaks' }
-    if ($scan.WindowOff) { 'WindowedOptimizations' }
-    if ($scan.PowerSaver) { 'FixPowerSaver' }
-    if ($scan.PageOff) { 'AutomaticPagefile' }
+    if ($scan.WindowOff -and $scan.Build -ge 22621) { 'WindowedOptimizations' }
+    if ($scan.PowerSaver -and -not $scan.OnBattery) { 'FixPowerSaver' }
+    if ($scan.PageOff -and $scan.FreeGB -ge 10) { 'AutomaticPagefile' }
 }
 
 function Get-TuningSnapshot {
@@ -33,6 +33,8 @@ function Get-TuningSnapshot {
         GameOff = (Get-RegValue 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled') -eq 0
         WindowOff = [string](Get-RegValue 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences' 'DirectXUserGlobalSettings') -match '(^|;)\s*SwapEffectUpgradeEnable=0(;|$)'
         PowerSaver = (Get-ActiveScheme) -eq 'a1841308-3541-4fab-bc81-f71556f20b4a'
+        OnBattery = $false
+        DriverAlerts = @()
         MaxCpu = (Get-PowerIndex 'SUB_PROCESSOR' 'PROCTHROTTLEMAX').Ac
         PageOff = Test-PagefileDisabled
         Startup = $null
@@ -53,6 +55,14 @@ function Get-TuningSnapshot {
     try { $data.Startup = @(Get-StartupApps | Where-Object Enabled).Count } catch { Skip-LastError }
     try { $data.FreeGB = [math]::Round((Get-PSDrive $env:SystemDrive.TrimEnd(':') -ErrorAction Stop).Free / 1GB, 1) } catch { Skip-LastError }
     try { $data.Displays = @($OptDisplayType::Get()) } catch { Skip-LastError }
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+        $data.OnBattery = [Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus -ne 'Online'
+    } catch { Skip-LastError; $data.OnBattery = $true }
+    try {
+        $data.DriverAlerts = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | Where-Object { $_.ConfigManagerErrorCode -gt 0 -or $_.Name -match 'Basic Display|Базовый видеоадаптер' } | ForEach-Object Name)
+    } catch { Skip-LastError }
+    $data.Build = [int](Get-RegValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' 'CurrentBuild')
     $data.Recorders = @(Get-Process -Name 'obs64','obs32','NVIDIA Overlay','GameBar','GameBarFTServer','RTSS','Discord','Medal','Overwolf','RadeonSoftware','steamwebhelper' -ErrorAction Ignore |
         ForEach-Object ProcessName | Sort-Object -Unique)
     return [pscustomobject]$data
@@ -86,16 +96,6 @@ function Get-LoadSummary($samples) {
     }
 }
 
-function Measure-SystemLoad([int]$seconds = 60) {
-    $samples = for ($i = 0; $i -le $seconds; $i++) {
-        if ($i) { Start-Sleep -Milliseconds 1000 }
-        $sample = $OptDisplayType::ReadLoad()
-        if ($null -eq $sample) { return }
-        $sample
-    }
-    Get-LoadSummary $samples
-}
-
 function Get-SelectionSummary($values, $unavailable) {
     $on = @($Options | Where-Object { $values[$_.Name] -and -not $unavailable[$_.Name] })
     [pscustomobject]@{
@@ -107,7 +107,34 @@ function Get-SelectionSummary($values, $unavailable) {
     }
 }
 
+function Get-PlanConflict($values) {
+    if ($values.FixPowerSaver -and $values.UltimatePowerPlan) {
+        T 'Выбери только одну схему питания в разделе игр.' 'Choose only one power plan under Gaming.'
+    }
+    if ($values.InstallWUDrivers -and $values.BlockDriverUpdates) {
+        T 'Установка и блокировка драйверов через Windows Update выбраны вместе.' 'Windows Update driver installation and blocking are both selected.'
+    }
+}
+
+function Get-SmartAdvice($scan) {
+    if ($scan.GameOff) { T 'Игровой режим выключен. Windows сможет отдавать приоритет игре.' 'Game Mode is off. Let Windows prioritize games.' }
+    if ($scan.WindowOff -and $scan.Build -ge 22621) { T 'Включить современный вывод кадров для совместимых оконных игр DX10/11.' 'Enable modern presentation for compatible DX10/11 windowed games.' }
+    if ($scan.PowerSaver -and -not $scan.OnBattery) { T 'Перейти с экономии энергии на сбалансированное питание.' 'Switch from Power saver to Balanced.' }
+    if ($scan.PageOff -and $scan.FreeGB -ge 10) { T 'Подкачка выключена. Дать Windows управлять ею для запаса виртуальной памяти.' 'Paging is off. Allow Windows to manage the page file for more commit headroom.' }
+}
+
 # Each change is an independent, journalled switch.
+Add-Opt PcieLinkPower games $false 'Отключить энергосбережение PCIe от сети' 'Turn off PCIe link power saving on AC' `
+    'Только для проверки задержек перехода устройств между режимами питания. Может повысить расход энергии и нагрев. Сравни плавность до и после.' `
+    'Test device power transition latency. Can increase power use and heat. Compare frame times before and after.' -Optional -Order 16 -Apply {
+    $old = Get-PowerIndex SUB_PCIEXPRESS ASPM
+    if ($null -eq $old.Ac) { throw (T 'Настройка PCIe недоступна' 'PCIe setting unavailable') }
+    if ($old.Ac -ne 0) { Set-PowerIndex SUB_PCIEXPRESS ASPM 0 -AcOnly }
+    $now = Get-PowerIndex SUB_PCIEXPRESS ASPM
+    if ($now.Ac -ne 0 -or $now.Dc -ne $old.Dc) { throw 'PCIe ASPM' }
+    Ok (T 'Энергосбережение PCIe от сети выключено' 'AC PCIe link power saving disabled')
+} -Test { (Get-PowerIndex SUB_PCIEXPRESS ASPM).Ac -eq 0 }
+
 Add-Opt RestoreCpuCeiling games $false 'Вернуть максимум CPU до 100% от сети' 'Restore the AC processor ceiling to 100%' `
     'Для схем с заниженным максимумом CPU. Минимум и питание от батареи сохраняются. Под нагрузкой могут вырасти нагрев и шум. Оставь выключенным, если ограничение задано намеренно.' `
     'For a capped CPU power plan. Keeps minimum and battery settings. May increase heat and fan noise under load. Keep off if the cap is intentional.' -Optional -Order 15 -Apply {
@@ -152,3 +179,20 @@ Add-Opt SleepEdgeTabs games $false 'Усыплять неактивные вкл
     (Get-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'SleepingTabsEnabled') -eq 1 -and
     (Get-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'SleepingTabsTimeout') -eq 300
 }
+
+# Only voluntary, temporary pauses. Never change service startup type or stop dependents.
+function Stop-OptionalService([ValidateSet('Fax','MapsBroker','WMPNetworkSvc')][string]$name) {
+    $svc = Get-Service -Name $name -ErrorAction Stop
+    if ($svc.Status -eq 'Stopped') { Info (T 'Служба уже остановлена.' 'Service already stopped.'); return }
+    if ($svc.Status -ne 'Running' -or -not $svc.CanStop -or ($svc.DependentServices | Where-Object Status -ne 'Stopped')) {
+        throw (T 'Служба занята или от неё зависят другие службы.' 'Service is busy or has active dependents.')
+    }
+    Add-UndoEntry @{ Type='svc'; Key="svc|$name"; Name=$name; WasRunning=$true }
+    Stop-Service -Name $name -ErrorAction Stop
+    Ok (T 'Служба временно остановлена. Тип запуска сохранён.' 'Service stopped temporarily. Startup type preserved.')
+}
+$pauseRu = 'Только если функция не нужна. Служба может запуститься снова по запросу или при перезагрузке. Можно вернуть через откат.'
+$pauseEn = 'Only when unused. Windows may restart the service on demand or on reboot. Undo can start it again.'
+Add-Opt PauseFax system $false 'Приостановить службу факса' 'Stop fax service for now' $pauseRu $pauseEn -Optional -Requires faxsvc -Apply { Stop-OptionalService Fax } -Test { (Get-Service -Name Fax -ErrorAction Ignore).Status -eq 'Stopped' }
+Add-Opt PauseMapsBroker system $false 'Приостановить службу загруженных карт' 'Stop offline map service for now' $pauseRu $pauseEn -Optional -Requires mapsvc -Apply { Stop-OptionalService MapsBroker } -Test { (Get-Service -Name MapsBroker -ErrorAction Ignore).Status -eq 'Stopped' }
+Add-Opt PauseWMPNetworkSvc system $false 'Приостановить общий доступ к медиатеке' 'Stop media sharing for now' $pauseRu $pauseEn -Optional -Requires mediasvc -Apply { Stop-OptionalService WMPNetworkSvc } -Test { (Get-Service -Name WMPNetworkSvc -ErrorAction Ignore).Status -eq 'Stopped' }

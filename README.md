@@ -1,4 +1,18 @@
-# OptimizerPC 1.3.0
+# OptimizerPC 2.0.0
+
+**Тестовая ветка.** Стабильная версия 1.3.0 остаётся в main и на странице выпусков. Для сборки 2.0 скачай артефакт OptimizerPC из последней успешной проверки [GitHub Actions](https://github.com/ma1teno/OptimizerPC/actions/workflows/build.yml?query=branch%3Afeature%2Foptimizer-2.0) или собери проект локально. Не запускай версии 1.3 и 2.0 параллельно. У них общий каталог настроек и журнал. После настройки в 2.0 используй её для отката.
+
+## Новое в 2.0
+
+- **Обзор** объясняет найденные ограничения. Кнопка **Применить исправления** заменяет старый выбор списком исправлений и точкой восстановления. Перед применением будет запрос подтверждения. При питании от батареи автоматический выбор сохраняет схему экономии. Если свободно меньше 10 ГБ или нет данных о диске, автоматический выбор пропускает подкачку.
+- **Ctrl+F** ищет по названию и описанию на обоих языках. Esc возвращает текущий раздел. Противоречащие друг другу схемы питания и настройки установки драйверов блокируются до запуска.
+- **Мониторинг** строит графики CPU, GPU и выделения памяти. Можно посмотреть активность логических процессоров, расход видеопамяти, дисковую и сетевую нагрузку. Для дополнительных температур и частот запусти Libre Hardware Monitor с доступными датчиками WMI. Если счётчик недоступен, приложение показывает прочерк.
+- **Замер FPS** позволяет скачать [PresentMon CLI 2.6.1 x64](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1), выбрать процесс и записать 60 секунд. Перед запуском проверяется SHA-256, потребуется подтверждение Windows. Встроенный анализ CSV также работает без загрузки PresentMon.
+- **Проверка сети** измеряет задержку, джиттер и потери. Отдельные кнопки запускают сравнение DNS и тест с загрузкой до 32 МБ с Cloudflare. Интернет-тесты запускаются вручную.
+- **Фон и очистка** показывает приложения, задания планировщика вне папки Microsoft, состояние накопителей, службы и их зависимости. Можно запросить закрытие окна программы и вручную приостановить доступные службы факса, загруженных карт или общего доступа к медиатеке. Службы могут запуститься снова по запросу Windows. Тип запуска сохраняется.
+- **Анализ файлов** оценивает локальные временные файлы, дампы и отчёты Windows старше семи суток. Удаление выполняется после выбора категорий и подтверждения. **Размер папок** выводит до 15 наиболее крупных элементов указанной папки без удаления.
+- **История и откат** сохраняет до 100 последних планов. Доступен откат зарегистрированных значений одного запуска, начиная с последнего для пересекающихся настроек. Снятие переключателя не отменяет предыдущие изменения. Для более ранних записей доступен откат по пунктам.
+- **Обновление приложения** проверяет GitHub при запуске. Автоматическую загрузку можно включить в истории. Проверенный по SHA-256 EXE сохраняется в %LocalAppData%\OptimizerPC\Updates. Запуск новой версии вручную. Исходный EXE остаётся на месте.
 
 Настройка Windows 11 для игр. Приложение показывает состояние ПК, помогает выбрать изменения и сравнить плавность до и после. Интерфейс на русском и английском. Отдельных игровых профилей нет.
 
@@ -8,8 +22,8 @@
 
 1. Сверь номер выпуска. Если есть `SHA256SUMS.txt`, сравни хеш выбранного файла с выводом `Get-FileHash .\OptimizerPC.exe` или `Get-FileHash .\OptimizerPC.zip`. При несовпадении не запускай файл. Открой EXE или распакуй ZIP целиком и запусти `OptimizerPC.bat`.
 2. Открой **Обзор**. Проверь частоту дисплея, схему питания, доступную память и автозагрузку. Для замера под нагрузкой нажми **Замерить 60 с** и вернись в игру. Результат останется в окне до следующего замера или выхода.
-3. Если обнаружены ограничения, нажми **Выбрать исправления**. Программа заменит весь прежний выбор, добавит точку восстановления и покажет план. Можно изменить любой пункт или нажать **Снять всё**.
-4. Проверь **План изменений**, особенно при обновлении с предыдущей версии. Нажми **Запустить настройку**, подтверди изменения и запрос Windows. Сохрани открытые документы до перезапуска Проводника или ПК.
+3. Если обнаружены ограничения, нажми **Применить исправления**. Программа заменит весь прежний выбор, добавит точку восстановления и запросит подтверждение. Для ручной настройки нажми **Снять всё** и выбери пункты самостоятельно.
+4. Проверь **Мой план**, особенно при обновлении с предыдущей версии. Нажми **Применить план**, подтверди изменения и запрос Windows. Сохрани открытые документы до перезапуска Проводника или ПК.
 5. После перезагрузки открой **Инструменты → Проверить результат**. Для сравнения среднего FPS, 1% low и P99 используй две записи PresentMon из одной сцены. См. [инструкцию](PERFORMANCE.md).
 
 ## Что выбирается
@@ -36,15 +50,15 @@
 
 ## Сборка
 
-Для GUI нужны Windows PowerShell 5.1 и WPF. В корне проекта на Windows запусти `.\build-windows.ps1`. Сборка через компилятор .NET Framework создаёт неподписанные EXE и ZIP в `dist`. Для сборки через Mono используй `sh build.sh`. Тег вида `v1.3.0` запускает проверку версии и выпуск через GitHub Actions.
+Для GUI нужны Windows PowerShell 5.1 и WPF. В корне проекта на Windows запусти `.\build-windows.ps1`. Сборка через компилятор .NET Framework создаёт неподписанные EXE и ZIP в `dist`. Для сборки через Mono используй `sh build.sh`. Тег соответствующей версии запускает проверку версии и выпуск через GitHub Actions.
 
 Локальные тесты с подменой компонентов Windows находятся в `tests/Logic.Tests.ps1`, `tests/Flow.Tests.ps1` и `tests/Performance.Tests.ps1`. Для интерфейса запусти `tests/Performance-GUI.Tests.ps1` в режиме STA. Для `tests/Lint.ps1` нужен PSScriptAnalyzer. Тест `tests/Windows.Tests.ps1` пишет в настоящий реестр, запускай его на отдельной тестовой машине.
 
 ## English
 
-OptimizerPC is a Windows 11 gaming utility with Russian and English UI. Run the EXE or extract the entire ZIP and run OptimizerPC.bat. Open **Overview** to inspect display modes, CPU power limits, startup entries and memory headroom. **Sample 60 s** measures CPU and memory while you play. **Select fixes** replaces previous choices and opens a plan for review. No game profiles are required.
+This branch is the 2.0 preview. The stable release is 1.3.0. Use the same version for setup and undo. OptimizerPC is a Windows 11 gaming utility with Russian and English UI. Run the EXE or extract the entire ZIP and run OptimizerPC.bat. Open **Overview** to inspect display modes, CPU power limits, startup entries and memory headroom. **Sample 60 s** measures CPU and memory while you play. **Apply fixes** replaces previous choices and asks for confirmation. No game profiles are required.
 
-Review saved choices before setup. Presets retain selected program installs. Optional controls cover AC CPU limits, Delivery Optimization bandwidth, Widgets, search highlights, Edge tab sleep, paging and GPU preferences. Some changes affect every user. Check the report after restart and compare two PresentMon captures to assess results. FPS gains depend on your workload.
+Use Ctrl+F to search. Monitor shows live charts. Frame capture uses a separately downloaded, hash-checked PresentMon 2.6.1 x64 executable. Network tests contact Cloudflare and optionally Google DNS. The loaded test downloads up to 32 MB. Cleanup shows file sizes before deletion. History supports undo by run and optional update downloads with manual launch. Review saved choices before setup. Presets retain selected program installs. Optional controls cover AC CPU limits, Delivery Optimization bandwidth, Widgets, search highlights, Edge tab sleep, paging and GPU preferences. Some changes affect every user. Check the report after restart and compare two PresentMon captures to assess results. FPS gains depend on your workload.
 
 Back up important data first. **Tools → Undo** restores journalled settings. Drivers and programs require separate removal. Store apps require reinstallation. Disk cleanup cannot be undone. Build with `.\build-windows.ps1` or `sh build.sh`.
 

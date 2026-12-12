@@ -3,7 +3,7 @@
 #  Подключается во все скрипты комплекта через dot-source.
 # ==================================================================
 
-$OptVersion = '1.3.0'
+$OptVersion = '2.0.0'
 $OptRepo    = 'ma1teno/OptimizerPC'
 $OptAppDir  = $PSScriptRoot
 $OptData    = Join-Path $env:ProgramData 'OptimizerPC'   # журнал отката и список применённого
@@ -234,6 +234,7 @@ function Get-HwInfo {
         HasEthernet = ($eth.Count -gt 0)
         HasGpuAudio = $gpuAudio
         Build       = $build
+        Services    = @(Get-Service -Name 'Fax','MapsBroker','WMPNetworkSvc' -ErrorAction Ignore | ForEach-Object Name)
         Edition     = Get-RegValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' 'EditionID'
     }
 }
@@ -246,6 +247,9 @@ function Get-RequirementProblem([string]$req, $hw) {
         'ethernet' { if (-not $hw.HasEthernet) { return (T 'Нет проводной сетевой карты' 'No wired network adapter') } }
         'gpuaudio' { if (-not $hw.HasGpuAudio) { return (T 'Звук через видеокарту не найден' 'No GPU audio device found') } }
         'desktop'  { if ($hw.IsLaptop) { return (T 'Не для ноутбуков' 'Not for laptops') } }
+        'faxsvc' { if ($hw.Services -notcontains 'Fax') { return (T 'Служба отсутствует' 'Service unavailable') } }
+        'mapsvc' { if ($hw.Services -notcontains 'MapsBroker') { return (T 'Служба отсутствует' 'Service unavailable') } }
+        'mediasvc' { if ($hw.Services -notcontains 'WMPNetworkSvc') { return (T 'Служба отсутствует' 'Service unavailable') } }
         'winpolicy' {
             if ($hw.Build -lt 22621 -or $hw.Edition -notmatch '^(Professional|Enterprise|Education|IoTEnterprise)') {
                 return (T 'Нужна Windows 11 Pro, Enterprise или Education 22H2+' 'Requires Windows 11 Pro, Enterprise or Education 22H2+')

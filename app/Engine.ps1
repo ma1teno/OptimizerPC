@@ -89,6 +89,25 @@ $script:Journal     = New-Object System.Collections.ArrayList
 $script:JournalKeys = @{}
 $script:PersistBeforeChange = $false
 $script:JournalFailed = $false
+$script:History = @()
+$script:RunKey = ''
+$script:RunKeys = @{}
+
+function Enter-ChangeLock {
+    [void][IO.Directory]::CreateDirectory((Split-Path $OptJournalFile))
+    try { return [IO.File]::Open("$OptJournalFile.lock",'OpenOrCreate','ReadWrite','None') }
+    catch { throw (T 'Журнал занят. Дождись завершения другого запуска.' 'Journal busy. Wait for the other run to finish.') }
+}
+
+function New-ChangeRun($names) {
+    $script:RunKey = [guid]::NewGuid().ToString('N')
+    $script:RunKeys = @{}
+    $record = [pscustomobject]@{
+        Id = $script:RunKey; Time = (Get-Date -Format 's'); Version = $OptVersion
+        Options = @($names); Status = 'started'; Problems = 0
+    }
+    $script:History = @($record) + @($script:History | Select-Object -First 99)
+}
 
 function Open-Journal {
     $savedJournal = $null
@@ -99,6 +118,7 @@ function Open-Journal {
             throw (T 'Журнал отката повреждён. Файл сохранён без изменений.' 'Invalid undo journal. The file has been left intact.')
         }
     }
+    $script:History = @($savedJournal.History | Where-Object { $_.Id -match '^[0-9a-f]{32}$' })
     $script:Journal.Clear(); $script:JournalKeys.Clear()
     foreach ($e in (Read-UndoJournal $savedJournal)) {
         [void]$script:Journal.Add($e)
@@ -108,22 +128,27 @@ function Open-Journal {
 function Save-Journal {
     $tempJournal = "$OptJournalFile.$([guid]::NewGuid()).tmp"
     try {
-        Write-JsonFile $tempJournal ([ordered]@{ Version = 1; Entries = @($script:Journal) }) 8
+        Write-JsonFile $tempJournal ([ordered]@{ Version = 1; Entries = @($script:Journal); History = $script:History }) 8
         if ([IO.File]::Exists($OptJournalFile)) {
             [IO.File]::Replace($tempJournal, $OptJournalFile, "$OptJournalFile.bak")
         } else { [IO.File]::Move($tempJournal, $OptJournalFile) }
     } finally { if ([IO.File]::Exists($tempJournal)) { [IO.File]::Delete($tempJournal) } }
 }
 
-# Запись в журнал. По Key при повторных запусках сохраняется самое первое (исходное) значение.
+# Запись в журнал. Для обратимых значений сохраняем снимок перед каждым запуском.
 function Add-UndoEntry([hashtable]$e) {
     if (-not $script:CurOpt) { return }
     if ($script:JournalFailed) { throw (T 'Запись журнала остановлена' 'Journal writes stopped') }
     if ($e.Key) {
         $e.Key = $e.Key.ToLower()
-        if ($script:JournalKeys.ContainsKey($e.Key)) { return }
+        # Keep one pre-change value per run for reversible settings.
+        if ($script:RunKey -and $e.Type -in 'reg','power','scheme','pagefile','dns','nic','nicpm','svc') {
+            if ($script:RunKeys.ContainsKey($e.Key)) { return }
+            $script:RunKeys[$e.Key] = $true
+        } elseif ($script:JournalKeys.ContainsKey($e.Key)) { return }
         $script:JournalKeys[$e.Key] = $true
     }
+    if ($script:RunKey) { $e['RunId'] = $script:RunKey }
     $e['Opt'] = $script:CurOpt
     $e['Time'] = (Get-Date -Format s)
     [void]$script:Journal.Add([pscustomobject]$e)
@@ -138,8 +163,9 @@ function Add-UndoEntry([hashtable]$e) {
     }
 }
 
-function Remove-JournalOpt([string]$opt) {
+function Remove-JournalOpt([string]$opt, [string]$onlyRun = '') {
     foreach ($e in @($script:Journal | Where-Object { $_.Opt -eq $opt })) {
+        if ($onlyRun -and $e.RunId -ne $onlyRun) { continue }
         $script:Journal.Remove($e)
         if ($e.Key) { $script:JournalKeys.Remove($e.Key) }
     }
@@ -345,7 +371,7 @@ function Undo-Entry($e) {
                 if ($LASTEXITCODE -ne 0) { throw "powercfg /delete: $LASTEXITCODE" }
             }
         }
-        'svc' { if ($e.WasRunning) { Start-Service -Name $e.Name } }
+        'svc' { if ($e.WasRunning -and (Get-Service -Name $e.Name -ErrorAction Stop).Status -ne 'Running') { Start-Service -Name $e.Name -ErrorAction Stop } }
         'dns' {
             $a = Get-AdapterByGuid $e.Guid
             if (-not $a) { throw (T 'Сетевой адаптер недоступен' 'Network adapter unavailable') }

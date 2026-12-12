@@ -148,6 +148,10 @@ function Get-Diagnostics($hw) {
         $type = ($mods | Select-Object -First 1).SMBIOSMemoryType
         $ddr = switch ($type) { 26 { 'DDR4' } 34 { 'DDR5' } 24 { 'DDR3' } default { '' } }
         $line = (T '{0} ГБ {1}, {2} МГц, планок: {3}' '{0} GB {1}, {2} MHz, modules: {3}') -f $total, $ddr, $speed, $mods.Count
+        if ($mods.Count -gt 1) {
+            $slots = @($mods | ForEach-Object { "$($_.DeviceLocator) · $([math]::Round($_.Capacity/1GB)) GB" })
+            Add-D 'info' (T 'Расположение модулей памяти' 'Memory slot layout') (($slots -join ', ') + (T '. Сверь слоты с инструкцией к плате. Число модулей не подтверждает активный режим каналов.' '. Check the board manual. Module count alone cannot confirm active channel mode.'))
+        }
         if ($mods.Count -eq 1 -and -not $hw.IsLaptop) {
             Add-D 'info' (T 'Обнаружен один модуль памяти' 'One memory module detected') ($line + '. ' + (T 'Проверь конфигурацию каналов и слотов по инструкции к плате.' 'Check channel and slot configuration in the motherboard manual.'))
         }
@@ -209,7 +213,7 @@ function Get-Diagnostics($hw) {
     $bad = @(Get-PnpDevice -PresentOnly -ErrorAction Ignore | Where-Object { $_.Status -eq 'Error' })
     if ($bad.Count) { Add-D 'warn' ((T 'Устройств с ошибкой или без драйвера: {0}' 'Devices with errors or no driver: {0}') -f $bad.Count) (($bad | Select-Object -First 4 | ForEach-Object FriendlyName) -join '; ') }
     if ((Get-RegValue 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled') -eq 0) {
-        Add-D 'info' (T 'Игровой режим выключен' 'Game Mode is off') (T 'Пункт «Игровые настройки Windows» включит его.' 'The "Windows gaming settings" item turns it on.')
+        Add-D 'info' (T 'Игровой режим выключен' 'Game Mode is off') (T 'Проверь переключатель игрового режима в разделе «Игры и графика».' 'Check Game Mode under Games & graphics.')
     }
     try {
         $dg = Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -ErrorAction Stop

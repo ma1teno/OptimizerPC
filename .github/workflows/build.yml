@@ -52,6 +52,9 @@ jobs:
       - name: Performance UI smoke tests
         shell: powershell
         run: ./tests/Performance-GUI.Tests.ps1
+      - name: WPF navigation and live counters
+        shell: powershell
+        run: ./tests/Dashboard.Tests.ps1
       - name: Windows tests (WPF, real registry)
         shell: powershell
         run: ./tests/Windows.Tests.ps1

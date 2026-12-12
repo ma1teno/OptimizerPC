@@ -59,6 +59,7 @@ function Get-FrameTimeSummary([string]$path) {
     $swapField = @('SwapChainAddress', 'Swap Chain Address') | Where-Object { $columns -contains $_ } | Select-Object -First 1
     if (-not $appField -or -not $processField -or -not $swapField) { throw (T 'В CSV нужны Application, ProcessID и SwapChainAddress для проверки единственного потока кадров.' 'The CSV needs Application, ProcessID and SwapChainAddress to verify a single frame stream.') }
     $streams = @($rows | ForEach-Object { "$($_.$appField)|$($_.$processField)|$($_.$swapField)" } | Select-Object -Unique)
+    if (-not ([string]$rows[0].$appField).Trim() -or -not ([string]$rows[0].$processField).Trim() -or -not ([string]$rows[0].$swapField).Trim()) { throw (T 'Нет идентификатора потока кадров.' 'Missing frame stream identity.') }
     if ($streams.Count -gt 1) { throw (T 'В CSV несколько процессов или потоков кадров. Запиши только игру и один swap chain.' 'The CSV contains multiple processes or frame streams. Capture only the game and one swap chain.') }
     $values = New-Object 'System.Collections.Generic.List[double]'
     $skipped = 0
@@ -77,6 +78,7 @@ function Get-FrameTimeSummary([string]$path) {
         Frames = $values.Count; Seconds = $sum / 1000; Skipped = $skipped
         AverageFps = 1000 * $values.Count / $sum
         Low1Fps = 1000 / $tailMean
+        Low01Fps = $(if ($values.Count -ge 1000) { 1000 / ($sorted | Select-Object -Last ([int][math]::Ceiling($values.Count * 0.001)) | Measure-Object -Average).Average })
         P99Ms = $sorted[[int][math]::Ceiling($values.Count * 0.99) - 1]
         Application = [string]$rows[0].$appField; Metric = $field
     }

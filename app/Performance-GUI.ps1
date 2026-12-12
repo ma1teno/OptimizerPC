@@ -22,7 +22,7 @@ function New-PerformanceControls {
         }
     })
     [void]$sp.Children.Add($btn)
-    $note = New-Text (T 'Настройка применится после «Запустить настройку». Для следующей игры выбери другой .exe и повтори. Все изменённые игры можно вернуть через откат этого пункта.' 'Applied when you click Start setup. To add another game, choose its .exe and repeat. Undo this item to restore every game changed through it.') 12 '#8A90A2'
+    $note = New-Text (T 'Настройка применится после «Применить план». Для следующей игры выбери другой .exe и повтори. Все изменённые игры можно вернуть через откат этого пункта.' 'Applied when you click Apply plan. To add another game, choose its .exe and repeat. Undo this item to restore every game changed through it.') 12 '#8A90A2'
     $note.Margin = Thick 0 8 0 0; [void]$sp.Children.Add($note)
     $card.Child = $sp
     return $card
@@ -62,13 +62,16 @@ function Show-ResourceUsage {
     $script:resourcePanel = $null
 }
 
-function Show-FrameComparison {
-    $paths = @()
-    foreach ($title in @((T 'CSV до настройки' 'CSV before setup'), (T 'CSV после настройки' 'CSV after setup'))) {
-        $dlg = New-Object Microsoft.Win32.OpenFileDialog
-        $dlg.Title = $title; $dlg.Filter = 'PresentMon (*.csv)|*.csv'
-        if (-not $dlg.ShowDialog($window)) { return }
-        $paths += $dlg.FileName
+function Show-FrameComparison([string[]]$captures) {
+    $paths = @($captures | Where-Object { $_ })
+    if ($paths.Count -ne 2) {
+        $paths = @()
+        foreach ($title in @((T 'CSV до настройки' 'CSV before setup'), (T 'CSV после настройки' 'CSV after setup'))) {
+            $dlg = New-Object Microsoft.Win32.OpenFileDialog
+            $dlg.Title = $title; $dlg.Filter = 'PresentMon (*.csv)|*.csv'
+            if (-not $dlg.ShowDialog($window)) { return }
+            $paths += $dlg.FileName
+        }
     }
     $w = New-SubWindow (T 'Сравнить плавность до и после' 'Compare frame times before and after') 720 640
     $d = New-DialogGrid (T 'Запиши CSV в PresentMon: одна игра, один поток кадров, одинаковая сцена и настройки, 60 секунд без меню и загрузок. Прогрей кэш шейдеров. Повтори 3 раза. Это анализ времени кадров, а не измерение задержки ввода.' 'Capture CSV in PresentMon: one game and frame stream, identical scene/settings, 60 seconds without menus or loading. Warm up shader caches. Repeat 3 times. This analyzes frame times, not input latency.')
@@ -99,6 +102,7 @@ function Show-FrameComparison {
             $v = $entry.Value
             [void]$p.Children.Add((New-GroupHeader $entry.Title))
             [void]$p.Children.Add((New-Text ((T 'Средний FPS: {0:N1}; 1% low: {1:N1}; P99: {2:N2} мс' 'Average FPS: {0:N1}; 1% low: {1:N1}; P99: {2:N2} ms') -f $v.AverageFps, $v.Low1Fps, $v.P99Ms) 16 '#E8EAF0'))
+            if ($v.Low01Fps) { [void]$p.Children.Add((New-Text ('0.1% low · {0:N1} FPS' -f $v.Low01Fps) 14 '#70E8CC')) }
             [void]$p.Children.Add((New-Text ((T 'Кадров: {0}; длительность: {1:N1} с; некорректных строк пропущено: {2}' 'Frames: {0}; duration: {1:N1} s; invalid rows skipped: {2}') -f $v.Frames, $v.Seconds, $v.Skipped) 13 '#8A90A2'))
         }
         $fps = 100 * ($r.After.AverageFps / $r.Before.AverageFps - 1)
@@ -106,6 +110,9 @@ function Show-FrameComparison {
         [void]$p.Children.Add((New-GroupHeader (T 'Изменение' 'Change')))
         [void]$p.Children.Add((New-Text ('FPS: {0:+0.0;-0.0;0.0}%; 1% low: {1:+0.0;-0.0;0.0}%' -f $fps, $low) 16 '#E8EAF0'))
         [void]$p.Children.Add((New-Text (T '1% low = 1000 / среднее время самого медленного 1% кадров. P99 — 99-й перцентиль времени кадра: меньше — лучше. Сравни несколько прогонов: одна запись не доказывает прирост от настройки.' '1% low = 1000 / mean time of the slowest 1% of frames. P99 is the 99th percentile frame time: lower is better. Compare several runs; one capture does not prove a setting caused a gain.') 13 '#8A90A2'))
+        if ($low -lt -5 -or $fps -lt -5 -or $r.After.P99Ms -gt 1.05 * $r.Before.P99Ms) {
+            [void]$p.Children.Add((New-Text (T 'Один из показателей ухудшился более чем на 5%. Повтори замер. Если ухудшение повторяется, проверь «История и откат».' 'One metric regressed by over 5%. Repeat the run. If it persists, review History & undo.') 14 '#F2C14E'))
+        }
         if ($r.Before.Seconds -lt 30 -or $r.After.Seconds -lt 30) { [void]$p.Children.Add((New-Text (T 'Запись короче 30 секунд: результат может быть нерепрезентативным.' 'A capture is under 30 seconds; it may not be representative.') 13 '#F2C14E')) }
     } $paths
     [void]$w.ShowDialog()

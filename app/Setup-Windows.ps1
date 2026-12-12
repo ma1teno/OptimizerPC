@@ -67,6 +67,13 @@ if ($SettingsFile -or $RunDir) {
 foreach ($o in $Options) {
     if ($o.Kind -eq 'Toggle' -and $o.Requires -and (Get-RequirementProblem $o.Requires $hw)) { $S[$o.Name] = $false }
 }
+$conflicts = @(Get-PlanConflict $S)
+if ($conflicts.Count) {
+    Fail ($conflicts -join ' ')
+    Send-Event 'done' @{ aborted = $true; problems = 1; restart = $false; dir = $ReportDir }
+    Stop-Transcript | Out-Null
+    return
+}
 $R = @($Options | Where-Object { $_.Kind -eq 'Remove' -and $S[$_.Name] })   # какие приложения удалить
 
 # ------------------------------------------------------------------
@@ -322,7 +329,15 @@ if ($user.IsOther) {
     Warn ((T 'Окно UAC подтвердили другой учётной записью. Настройки применяются для «{0}», но программы из winget могут установиться в профиль администратора.' 'UAC was approved with another account. Settings are applied for "{0}", but winget programs may install into the administrator profile.') -f $user.Name)
 }
 
-try { Open-Journal; Save-Journal; $script:PersistBeforeChange = $true }
+$changeLock = $null
+try {
+try {
+    $changeLock = Enter-ChangeLock
+    Open-Journal
+    New-ChangeRun (@($S.Keys | Where-Object { $S[$_] }) + @($P.Keys))
+    Save-Journal
+    $script:PersistBeforeChange = $true
+}
 catch {
     Fail $_.Exception.Message
     Stop-Transcript | Out-Null
@@ -351,6 +366,12 @@ foreach ($st in $steps) {
     if ($script:Abort) { break }
 }
 
+if (-not $script:JournalFailed) {
+    $script:History[0].Status = if ($script:Abort) { 'stopped' } elseif ($script:Problems.Count -or $script:Manual.Count) { 'partial' } else { 'done' }
+    $script:History[0].Problems = $script:Problems.Count
+    try { Save-Journal } catch { Fail $_.Exception.Message }
+}
+
 # Что применено (по этому файлу работает «Проверить результат»). Прошлые запуски сохраняются.
 try {
     $prev = Read-JsonFile $OptAppliedFile
@@ -364,7 +385,7 @@ try {
     $pg = [ordered]@{}
     if ($prev -and $prev.Programs) { foreach ($pp in $prev.Programs.PSObject.Properties) { $pg[$pp.Name] = $pp.Value } }
     if ($ran -contains 'Programs') { foreach ($k in $P.Keys) { $pg[$k] = $P[$k] } }
-    Write-JsonFile $OptAppliedFile ([ordered]@{ Date = (Get-Date -Format 's'); Version = $OptVersion; Toggles = $tg; Programs = $pg })
+    Write-JsonFile $OptAppliedFile ([ordered]@{ Date = (Get-Date -Format 's'); Version = $OptVersion; Build = $hw.Build; Toggles = $tg; Programs = $pg })
 } catch { Skip-LastError }
 
 # ------------------------------------------------------------------
@@ -408,3 +429,4 @@ if (-not $script:OptRunDir -and -not $script:Abort) {
     $answer = Read-Host ("`n" + (T 'Для применения изменений нужна перезагрузка. Перезагрузить сейчас? (Y/N)' 'A restart is needed to apply the changes. Restart now? (Y/N)'))
     if ($answer -match '^[YyДд]') { Restart-Computer -Force }
 }
+} finally { if ($changeLock) { $changeLock.Dispose() } }

@@ -7,7 +7,7 @@
 #  ставятся заново по ссылкам, которые откроются в конце.
 # ==================================================================
 
-param([string]$Lang = '', [string]$Items = '', [string]$RunDir = '', [int]$GuiPid = 0)
+param([string]$Lang = '', [string]$OnlyRun = '', [string]$Items = '', [string]$RunDir = '', [int]$GuiPid = 0)
 
 if ($Lang) { $global:OptLang = $Lang }
 . (Join-Path $PSScriptRoot 'Common.ps1')
@@ -25,7 +25,22 @@ $ReportDir = Get-ReportDir -Create
 $script:Abort = $false
 $manualNotes = New-Object System.Collections.ArrayList
 
-try { Open-Journal }
+$changeLock = $null
+try {
+try {
+    $changeLock = Enter-ChangeLock
+    Open-Journal
+    if ($OnlyRun) {
+        if ($OnlyRun -notmatch '^[0-9a-f]{32}$' -or -not ($script:Journal | Where-Object RunId -eq $OnlyRun)) {
+            throw (T 'Нет записей этого запуска.' 'No entries for this run.')
+        }
+        $seen = @{}
+        foreach ($entry in $script:Journal) {
+            if ($entry.RunId -eq $OnlyRun) { $seen[$entry.Key] = $true }
+            elseif ($entry.Key -and $seen[$entry.Key]) { throw (T 'Сначала отмени более поздние изменения тех же параметров.' 'Undo newer changes to the same settings first.') }
+        }
+    }
+}
 catch {
     Fail $_.Exception.Message
     Send-Event 'done' @{ aborted = $true; problems = 1; restart = $false; dir = $ReportDir }
@@ -35,6 +50,7 @@ $wanted = @($Items -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_
 # Пункты в обратном порядке: что применялось последним, откатывается первым
 $opts = New-Object System.Collections.ArrayList
 for ($j = $script:Journal.Count - 1; $j -ge 0; $j--) {
+    if ($OnlyRun -and $script:Journal[$j].RunId -ne $OnlyRun) { continue }
     $name = $script:Journal[$j].Opt
     if ($name -and $opts -notcontains $name -and (-not $wanted.Count -or $wanted -contains $name)) { [void]$opts.Add($name) }
 }
@@ -51,7 +67,7 @@ foreach ($name in $opts) {
     $o = $Options | Where-Object Name -eq $name | Select-Object -First 1
     $title = if ($o) { Get-OptTitle $o } else { $name }
     Start-Step $name $title $i $opts.Count
-    $entries = @($script:Journal | Where-Object { $_.Opt -eq $name })
+    $entries = @($script:Journal | Where-Object { $_.Opt -eq $name -and (-not $OnlyRun -or $_.RunId -eq $OnlyRun) })
     [array]::Reverse($entries)
     foreach ($e in $entries) {
         try {
@@ -63,7 +79,7 @@ foreach ($name in $opts) {
         continue
     }
     Ok (T 'Возвращено как было' 'Restored')
-    Remove-JournalOpt $name
+    Remove-JournalOpt $name $OnlyRun
     try { Save-Journal } catch {
         Fail ((T 'Не удалось сохранить журнал отката. Работа остановлена. ' 'Could not save undo journal. Stopping. ') + $_.Exception.Message)
         $script:Abort = $true
@@ -100,7 +116,7 @@ if ($undone.Count) {
     # Отмечаем в списке применённого, что этих пунктов больше нет
     $applied = Read-JsonFile $OptAppliedFile
     if ($applied -and $applied.Toggles) {
-        foreach ($n in $undone) { if ($applied.Toggles.PSObject.Properties[$n]) { $applied.Toggles.$n = $false } }
+        foreach ($n in $undone) { if ($applied.Toggles.PSObject.Properties[$n]) { $applied.Toggles.$n = [bool]($script:Journal | Where-Object Opt -eq $n) } }
         Write-JsonFile $OptAppliedFile $applied
     }
 }
@@ -123,3 +139,4 @@ if (-not $script:OptRunDir) {
     Write-Host "`n$(T 'Готово. Чтобы всё вернулось полностью, перезагрузи компьютер.' 'Done. Restart the PC for everything to take effect.')" -ForegroundColor Green
     Read-Host (T 'Нажми Enter, чтобы закрыть' 'Press Enter to close')
 }
+} finally { if ($changeLock) { $changeLock.Dispose() } }

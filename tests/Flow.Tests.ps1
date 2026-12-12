@@ -180,6 +180,25 @@ $global:FakeUndoError = $false
 & (Join-Path $work 'Undo-Setup.ps1') -Lang ru -RunDir (Join-Path $work 'retry') -GuiPid 0
 Check 'retry clears journal' ((Read-JsonFile (Join-Path $work 'data/undo.json')).Entries.Count -eq 0)
 $journalPath = Join-Path $work 'data/undo.json'
+foreach ($dirName in 'old','new','blocked','undoNew','undoOld','conflict') {
+    New-Item -ItemType Directory -Path (Join-Path $work $dirName) | Out-Null
+}
+& (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang ru -RunDir (Join-Path $work 'old')
+$first = (Read-JsonFile $journalPath).History[0]
+& (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang ru -RunDir (Join-Path $work 'new')
+$recent = Read-JsonFile $journalPath
+$second = $recent.History[0]
+Check 'two runs keep separate snapshots' ($first.Id -ne $second.Id -and $second.Status -eq 'done' -and @($recent.Entries | Where-Object RunId -eq $second.Id).Count -eq 2)
+& (Join-Path $work 'Undo-Setup.ps1') -Lang ru -OnlyRun $first.Id -RunDir (Join-Path $work 'blocked')
+Check 'cannot overwrite newer user state' ((Read-Events (Join-Path $work 'blocked') | Where-Object t -eq 'done').aborted -and (Read-JsonFile $journalPath).Entries.Count -eq 4)
+& (Join-Path $work 'Undo-Setup.ps1') -Lang ru -OnlyRun $second.Id -RunDir (Join-Path $work 'undoNew')
+Check 'second run undo restores first result' ((Read-JsonFile $journalPath).Entries.Count -eq 2 -and (& { . (Join-Path $work 'Mocks.ps1'); Test-OptApplied ($Options | Where-Object Name -eq GamingTweaks) }))
+& (Join-Path $work 'Undo-Setup.ps1') -Lang ru -OnlyRun $first.Id -RunDir (Join-Path $work 'undoOld')
+Check 'first run undo restores original' ((Read-JsonFile $journalPath).Entries.Count -eq 0 -and $global:FakeHKU.TotalCount() -eq $snapU)
+Write-JsonFile $settings @{ Toggles = @{ InstallWUDrivers=$true; BlockDriverUpdates=$true } }
+& (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang ru -RunDir (Join-Path $work 'conflict')
+Check 'contradictory driver options refused' ((Read-Events (Join-Path $work 'conflict') | Where-Object t -eq 'done').aborted)
+Write-JsonFile $settings @{ Toggles = @{ GamingTweaks = $true } }
 [IO.File]::WriteAllText($journalPath, 'broken')
 & (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang ru -RunDir (Join-Path $work 'corrupt') -GuiPid 0
 Check 'bad journal preserved without starting setup' ([IO.File]::ReadAllText($journalPath) -eq 'broken' -and (Read-Events (Join-Path $work 'corrupt') | Where-Object t -eq 'done').aborted)

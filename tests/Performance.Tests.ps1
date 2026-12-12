@@ -21,6 +21,42 @@ function Undo-TestOption([string]$name) {
     Remove-JournalOpt $name
 }
 try {
+    . (Join-Path $App 'Network.ps1')
+    . (Join-Path $App 'Maintenance.ps1')
+    . (Join-Path $App 'Updates.ps1')
+    . (Join-Path $App 'Measure.ps1')
+    Check 'automatic fixes respect low storage and battery' (@(Get-QuickFixes @{ FreeGB=9; PageOff=$true; PowerSaver=$true; OnBattery=$true }).Count -eq 0)
+    Check 'missing disk signal skips paging' (@(Get-QuickFixes @{PageOff=$true}).Count -eq 0)
+    Check 'power plan conflict' (@(Get-PlanConflict @{ FixPowerSaver=$true; UltimatePowerPlan=$true }).Count -eq 1)
+    $network = Get-PingStats @(5,9,-1,7)
+    Check 'loss and jitter' ($network.Loss -eq 25 -and $network.Jitter -eq 3 -and $network.Average -eq 7)
+    $network = Get-PingStats @(-1,-1)
+    Check 'timeouts do not look like zero latency' ($network.Loss -eq 100 -and $null -eq $network.Average -and $null -eq $network.Jitter)
+    $asset = @{ name='OptimizerPC.exe'; browser_download_url='https://github.com/ma1teno/OptimizerPC/releases/download/v2.0.1/OptimizerPC.exe'; digest=('sha256:' + 'b'*64) }
+    $release = @{ tag_name='v2.0.1'; assets=@($asset) }
+    Check 'verified release candidate' ((Get-ReleaseAsset $release '2.0.0').Tag -eq 'v2.0.1')
+    Check 'no downgrade' ($null -eq (Get-ReleaseAsset $release '2.1.0'))
+    $asset.browser_download_url = 'https://example.com/OptimizerPC.exe'
+    Check 'unexpected download rejected' ($null -eq (Get-ReleaseAsset $release '2.0.0'))
+    $asset.browser_download_url = 'https://github.com/ma1teno/OptimizerPC/releases/download/v2.0.1/OptimizerPC.exe'
+    $asset.digest = ''
+    Check 'missing digest rejected' ($null -eq (Get-ReleaseAsset $release '2.0.0'))
+    $testCache = Join-Path $tmp 'cache'
+    [void][IO.Directory]::CreateDirectory((Join-Path $testCache 'ShaderCache'))
+    [IO.File]::WriteAllText((Join-Path $testCache 'ShaderCache/keep.bin'),'shader')
+    $file = Join-Path $testCache 'fixture.tmp'
+    [IO.File]::WriteAllText($file,'test')
+    Check 'unverified tool refused' (-not (Test-CaptureTool $file))
+    Check 'new files excluded' (@(Get-StaleFiles $testCache ([datetime]::UtcNow.AddDays(-7))).Count -eq 0)
+    $cutoff = [datetime]::UtcNow.AddDays(1)
+    $preview = @(Get-StaleFiles $testCache $cutoff)
+    Check 'shader directories excluded' ($preview.Count -eq 1 -and $preview[0].Name -eq 'fixture.tmp')
+    function Get-CacheFolders { @{ Key='test'; Path=$testCache } }
+    $choice = @{ Name='test'; Files=$preview; Cutoff=$cutoff }
+    [IO.File]::AppendAllText($file,'edited')
+    Check 'cleanup skips changed files' ((Clear-CacheSelection @($choice)).Skipped -eq 1 -and (Test-Path -LiteralPath $file))
+    $choice.Files = @(Get-StaleFiles $testCache $cutoff)
+    Check 'only selected fixture deleted' ((Clear-CacheSelection @($choice)).Deleted -eq 1 -and (Test-Path -LiteralPath (Join-Path $testCache 'ShaderCache/keep.bin')))
     $hw = [pscustomobject]@{ Vendors = @('nvidia'); IsLaptop = $false; HasEthernet = $true; HasGpuAudio = $true }
     foreach ($preset in 'min', 'recommended', 'max') {
         $picked = @($Options | Where-Object { Get-OptPreset $_ $preset $hw })
@@ -30,8 +66,25 @@ try {
     Check 'Home skips policy controls' ([bool](Get-RequirementProblem 'winpolicy' @{ Build = 26100; Edition = 'Core' }))
     Check 'Pro supports policy controls' (-not (Get-RequirementProblem 'winpolicy' @{ Build = 26100; Edition = 'Professional' }))
     Check 'unknown scans do not suggest changes' (@(Get-QuickFixes @{}).Count -eq 0)
-    Check 'quick selection contains only detected issues' ((@(Get-QuickFixes @{ GameOff = $true; PageOff = $true; MaxCpu = 80 }) -join ',') -eq 'GamingTweaks,AutomaticPagefile')
+    Check 'quick selection contains only detected issues' ((@(Get-QuickFixes @{ GameOff = $true; PageOff = $true; FreeGB = 50; MaxCpu = 80 }) -join ',') -eq 'GamingTweaks,AutomaticPagefile')
     Check 'no installs, drivers or removals by default' (-not ($Options | Where-Object { ($_.Kind -ne 'Toggle' -or $_.Cat -eq 'drivers') -and (Get-OptDefault $_ $hw) }))
+    Check 'windowed optimization only on compatible builds' (@(Get-QuickFixes @{ WindowOff=$true; Build=22000 }).Count -eq 0 -and @(Get-QuickFixes @{ WindowOff=$true; Build=26100 }).Count -eq 1)
+    Check 'service controls gated' ([bool](Get-RequirementProblem 'faxsvc' @{}) -and -not (Get-RequirementProblem 'faxsvc' @{ Services=@('Fax') }))
+    function Get-Service { [pscustomobject]@{ Status=$(if ($script:mockStopped -and -not $script:mockStarted) { 'Stopped' } else { 'Running' }); CanStop=$true; DependentServices=$script:serviceDependencies } }
+    function Stop-Service { $script:mockStopped = $true }
+    function Start-Service { $script:mockStarted = $true }
+    $script:serviceDependencies = @([pscustomobject]@{ Status='Running' })
+    $script:CurOpt = 'PauseFax'
+    $refused = $false
+    try { Stop-OptionalService Fax } catch { $refused=$true }
+    Check 'active dependencies prevent stop' ($refused -and -not $script:mockStopped)
+    $script:serviceDependencies = @()
+    $Error.Clear()
+    Stop-OptionalService Fax
+    Check 'service status reads stopped' (Test-OptApplied ($Options | Where-Object Name -eq PauseFax))
+    Undo-TestOption 'PauseFax'
+    Check 'service status reads running' (-not (Test-OptApplied ($Options | Where-Object Name -eq PauseFax)))
+    Check 'temporary pause can be undone' ($script:mockStopped -and $script:mockStarted)
     $oldSize = $fakeRoot.TotalCount()
     foreach ($name in 'GamingTweaks', 'WindowedOptimizations', 'DisableGameRecording', 'DisableMouseAcceleration', 'DisableAccessibilityHotkeys', 'HardwareGpuScheduling', 'ReduceDesktopEffects', 'SleepEdgeTabs', 'DisableWidgets', 'HideSearchHighlights', 'LimitBackgroundDownloads') {
         $o = $Options | Where-Object Name -eq $name
@@ -156,6 +209,7 @@ try {
     $lines += 'game.exe,20,0xABC,NaN', 'game.exe,20,0xABC,0', 'game.exe,20,0xABC,-1'
     [IO.File]::WriteAllLines($csv, $lines)
     $stats = Get-FrameTimeSummary $csv
+    Check '0.1 percent low' ($stats.Low01Fps -eq 25)
     Check 'mean FPS uses total time, not mean instantaneous FPS' ([math]::Abs($stats.AverageFps - (1000000.0 / 10600)) -lt 0.0001)
     Check 'slowest 1 percent and nearest-rank P99 correct' ($stats.Low1Fps -eq 25 -and $stats.P99Ms -eq 40)
     Check 'invalid intervals counted' ($stats.Frames -eq 1000 -and $stats.Skipped -eq 3)

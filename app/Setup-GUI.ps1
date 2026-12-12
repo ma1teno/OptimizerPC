@@ -31,7 +31,12 @@ try {
 . (Join-Path $root 'StartupApps.ps1')
 . (Join-Path $root 'Performance-GUI.ps1')
 . (Join-Path $root 'Overview.ps1')
+. (Join-Path $root 'Studio.ps1')
+. (Join-Path $root 'Utilities.ps1')
+. (Join-Path $root 'Updates.ps1')
+. (Join-Path $root 'Measure.ps1')
 $script:OptGameExecutable = [string]$pref.GameExecutable
+$script:autoFetch = $pref.AutoFetch -is [bool] -and $pref.AutoFetch
 
 function Show-Fatal($err) {
     try {
@@ -60,7 +65,7 @@ $styles = @'
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Track" Property="Background" Value="#4F8CFF"/>
+                <Setter TargetName="Track" Property="Background" Value="#3982D6"/>
                 <Setter TargetName="Knob" Property="Fill" Value="#FFFFFF"/>
                 <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
                 <Setter TargetName="Knob" Property="Margin" Value="0,0,3,0"/>
@@ -100,12 +105,12 @@ $styles = @'
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ListBoxItem">
-            <Border x:Name="B" CornerRadius="10" Padding="14,9" Margin="0,0,0,3" Background="Transparent">
+            <Border x:Name="B" CornerRadius="10" Padding="12,7" Margin="0,0,0,2" Background="Transparent">
               <ContentPresenter/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#1A1E27"/></Trigger>
-              <Trigger Property="IsSelected" Value="True"><Setter TargetName="B" Property="Background" Value="#1F2A44"/></Trigger>
+              <Trigger Property="IsSelected" Value="True"><Setter TargetName="B" Property="Background" Value="#173D40"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -119,7 +124,7 @@ $styles = @'
           <ControlTemplate TargetType="ProgressBar">
             <Grid>
               <Border x:Name="PART_Track" CornerRadius="4" Background="#20242E"/>
-              <Border x:Name="PART_Indicator" CornerRadius="4" Background="#4F8CFF" HorizontalAlignment="Left"/>
+              <Border x:Name="PART_Indicator" CornerRadius="4" Background="#3982D6" HorizontalAlignment="Left"/>
             </Grid>
           </ControlTemplate>
         </Setter.Value>
@@ -152,14 +157,14 @@ $styles = @'
 [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="OptimizerPC" Width="1100" Height="760" MinWidth="900" MinHeight="600"
+        Title="OptimizerPC" Width="1180" Height="810" MinWidth="900" MinHeight="600"
         WindowStartupLocation="CenterScreen" Background="#0E1015" Foreground="#E8EAF0"
         FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
   <Window.Resources>
 $styles
   </Window.Resources>
 
-  <Grid Margin="24">
+  <Grid Margin="20,16,20,16">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="*"/>
@@ -173,12 +178,20 @@ $styles
       </Grid.ColumnDefinitions>
       <StackPanel Grid.Column="0">
         <StackPanel Orientation="Horizontal">
+          <TextBlock Text="&#xE9D9;" FontFamily="Segoe MDL2 Assets" Foreground="#55DFBE" FontSize="26" Margin="0,6,10,0"/>
           <TextBlock x:Name="AppTitle" FontSize="26" FontWeight="SemiBold"/>
           <TextBlock x:Name="AppVer" FontSize="13" Foreground="#5D6375" Margin="10,0,0,4" VerticalAlignment="Bottom"/>
         </StackPanel>
-        <TextBlock x:Name="SysLine" Foreground="#8A90A2" Margin="0,4,0,0" TextWrapping="Wrap"/>
+        <TextBlock x:Name="SysLine" Foreground="#A2B0C7" Margin="0,4,0,0" TextWrapping="Wrap"/>
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+        <Border Background="#1B2230" CornerRadius="9" Padding="12,7" Margin="0,0,12,0">
+          <Grid Width="180">
+            <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Foreground="#A1B2CC"/>
+            <TextBlock x:Name="Placeholder" Foreground="#A1B2CC" Margin="23,0,0,0" IsHitTestVisible="False"/>
+            <TextBox x:Name="Search" Margin="21,0,0,0" Foreground="White" Background="Transparent" BorderThickness="0" CaretBrush="White" MaxLength="80"/>
+          </Grid>
+        </Border>
         <Button x:Name="BtnUpdate" Style="{StaticResource Btn}" Padding="12,6" Margin="0,0,10,0" Background="#3A2F12" Foreground="#F2C14E" Visibility="Collapsed"/>
         <Button x:Name="BtnRu" Style="{StaticResource Btn}" Content="RU" Padding="12,6" Margin="0,0,6,0"/>
         <Button x:Name="BtnEn" Style="{StaticResource Btn}" Content="EN" Padding="12,6"/>
@@ -218,7 +231,7 @@ $styles
             <RowDefinition Height="Auto"/>
           </Grid.RowDefinitions>
           <TextBlock x:Name="RunTitle" Grid.Row="0" FontSize="20" FontWeight="SemiBold"/>
-          <TextBlock x:Name="RunStep" Grid.Row="1" Foreground="#8A90A2" Margin="0,6,0,12" TextWrapping="Wrap"/>
+          <TextBlock x:Name="RunStep" Grid.Row="1" Foreground="#A2B0C7" Margin="0,6,0,12" TextWrapping="Wrap"/>
           <ProgressBar x:Name="RunBar" Grid.Row="2" Style="{StaticResource Bar}" Minimum="0" Maximum="1" Value="0"/>
           <TextBlock x:Name="RunSub" Grid.Row="3" Foreground="#5D6375" FontSize="12" Margin="0,6,0,10"/>
           <Border Grid.Row="4" CornerRadius="10" Background="#12151C" Padding="14,10">
@@ -229,7 +242,7 @@ $styles
           <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
             <Button x:Name="BtnReport" Style="{StaticResource Btn}" Margin="0,0,10,0" Visibility="Collapsed"/>
             <Button x:Name="BtnBack" Style="{StaticResource Btn}" Margin="0,0,10,0" Visibility="Collapsed"/>
-            <Button x:Name="BtnRestart" Style="{StaticResource Btn}" Background="#4F8CFF" Foreground="White" FontWeight="SemiBold" Visibility="Collapsed"/>
+            <Button x:Name="BtnRestart" Style="{StaticResource Btn}" Background="#3982D6" Foreground="White" FontWeight="SemiBold" Visibility="Collapsed"/>
           </StackPanel>
         </Grid>
       </Border>
@@ -240,13 +253,13 @@ $styles
         <ColumnDefinition Width="*"/>
         <ColumnDefinition Width="Auto"/>
       </Grid.ColumnDefinitions>
-      <TextBlock x:Name="Summary" Grid.Column="0" VerticalAlignment="Center" Foreground="#8A90A2"/>
+      <TextBlock x:Name="Summary" Grid.Column="0" VerticalAlignment="Center" Foreground="#A2B0C7"/>
       <StackPanel x:Name="BottomBar" Grid.Column="1" Orientation="Horizontal">
-        <TextBlock x:Name="PresetLabel" Foreground="#8A90A2" VerticalAlignment="Center" Margin="0,0,10,0"/>
+        <TextBlock x:Name="PresetLabel" Foreground="#A2B0C7" VerticalAlignment="Center" Margin="0,0,10,0"/>
         <Button x:Name="BtnMin" Style="{StaticResource Btn}" Padding="14,10" Margin="0,0,4,0"/>
         <Button x:Name="BtnDefaults" Style="{StaticResource Btn}" Padding="14,10" Margin="0,0,4,0"/>
         <Button x:Name="BtnMax" Style="{StaticResource Btn}" Padding="14,10" Margin="0,0,16,0"/>
-        <Button x:Name="BtnRun" Style="{StaticResource Btn}" Background="#4F8CFF" Foreground="White" FontWeight="SemiBold"/>
+        <Button x:Name="BtnRun" Style="{StaticResource Btn}" Background="#3982D6" Foreground="White" FontWeight="SemiBold"/>
       </StackPanel>
     </Grid>
   </Grid>
@@ -255,7 +268,7 @@ $styles
 
 $window = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
 $ui = @{}
-foreach ($n in 'AppTitle', 'AppVer', 'SysLine', 'BtnUpdate', 'BtnRu', 'BtnEn', 'MainPanel', 'Nav', 'CatTitle', 'Scroll', 'List',
+foreach ($n in 'Search','Placeholder','AppTitle', 'AppVer', 'SysLine', 'BtnUpdate', 'BtnRu', 'BtnEn', 'MainPanel', 'Nav', 'CatTitle', 'Scroll', 'List',
                'RunPanel', 'RunTitle', 'RunStep', 'RunBar', 'RunSub', 'RunScroll', 'RunLog', 'BtnReport', 'BtnBack', 'BtnRestart',
                'Summary', 'BottomBar', 'PresetLabel', 'BtnMin', 'BtnDefaults', 'BtnMax', 'BtnRun') { $ui[$n] = $window.FindName($n) }
 $bc = New-Object System.Windows.Media.BrushConverter
@@ -323,10 +336,10 @@ function Update-Problems {
 Update-Problems
 foreach ($o in $Options) { $state[$o.Name] = Get-OptDefault $o $hw }
 $saved = Read-JsonFile $choiceFile
-if ($saved) { foreach ($prop in $saved.PSObject.Properties) { if ($prop.Value -is [bool] -and $state.ContainsKey($prop.Name) -and -not $problem[$prop.Name]) { $state[$prop.Name] = [bool]$prop.Value } } }
+if ($saved) { foreach ($prop in $saved.PSObject.Properties) { if ($prop.Name -notlike 'Pause*' -and $prop.Value -is [bool] -and $state.ContainsKey($prop.Name) -and -not $problem[$prop.Name]) { $state[$prop.Name] = [bool]$prop.Value } } }
 
 function Save-Choice { try { Write-JsonFile $choiceFile $state } catch { $null = $_ } }
-function Save-Pref { try { Write-JsonFile $prefFile @{ Lang = $global:OptLang; GameExecutable = $script:OptGameExecutable } } catch { $null = $_ } }
+function Save-Pref { try { Write-JsonFile $prefFile @{ Lang = $global:OptLang; AutoFetch = $script:autoFetch; GameExecutable = $script:OptGameExecutable } } catch { $null = $_ } }
 
 function Get-SystemLine {
     try {
@@ -366,7 +379,7 @@ function New-TwoColumns {
     return $grid
 }
 function New-GroupHeader([string]$text) {
-    $h = New-Text $text 13 '#4F8CFF' 'SemiBold'
+    $h = New-Text $text 13 '#3982D6' 'SemiBold'
     $h.Margin = Thick 2 10 0 8
     return $h
 }
@@ -387,7 +400,7 @@ function New-DialogGrid([string]$intro, [switch]$WithButtons) {
         $rd.Height = if ($h -eq 'Star') { [System.Windows.GridLength]::new(1, [System.Windows.GridUnitType]::Star) } else { [System.Windows.GridLength]::Auto }
         $grid.RowDefinitions.Add($rd)
     }
-    $t = New-Text $intro 13 '#8A90A2'; $t.Margin = Thick 0 0 0 12
+    $t = New-Text $intro 13 '#A2B0C7'; $t.Margin = Thick 0 0 0 12
     [void]$grid.Children.Add($t)
     $sv = New-ScrollList
     [System.Windows.Controls.Grid]::SetRow($sv, 1)
@@ -395,27 +408,30 @@ function New-DialogGrid([string]$intro, [switch]$WithButtons) {
     return @{ Grid = $grid; Panel = $sv.Content }
 }
 
-$navKeys = @('overview') + @($Categories | ForEach-Object Key) + 'tools'
+$navKeys = @('overview','monitor','frames','internet','maintenance','history') + @($Categories | ForEach-Object Key) + 'tools'
+$navNames = @{
+    overview = @('Обзор','Overview'); monitor = @('Мониторинг','Monitor'); frames = @('Замер FPS','Frame capture')
+    internet = @('Проверка сети','Network tests'); maintenance = @('Фон и очистка','Apps & cleanup')
+    history = @('История и откат','History & undo'); tools = @('Инструменты','Tools')
+}
+$navIcons = @(0xE80F,0xE9D9,0xE7FC,0xE968,0xE74D,0xE81C,0xECAA,0xE7F8,0xE7FC,0xE767,0xE77B,0xE74D,0xE770,0xE90F)
 
 function Update-Summary {
     $avail = @($Options | Where-Object { -not $problem[$_.Name] })
     $on = @($avail | Where-Object { $state[$_.Name] }).Count
     $ui.Summary.Text = (T 'Включено: {0} из {1}' 'Enabled: {0} of {1}') -f $on, $avail.Count
-    for ($i = 0; $i -lt $Categories.Count; $i++) {
-        $key = $Categories[$i].Key
-        $all = @($Options | Where-Object { $_.Cat -eq $key -and -not $problem[$_.Name] })
-        $onc = @($all | Where-Object { $state[$_.Name] }).Count
-        $item = $ui.Nav.Items[$i + 1]
-        if ($item) { $item.Children[0].Text = Get-CatTitle $key; $item.Children[1].Text = (T '{0} из {1}' '{0} of {1}') -f $onc, $all.Count }
-    }
-    $homeItem = $ui.Nav.Items[0]
-    if ($homeItem) {
-        $homeItem.Children[0].Text = T 'Обзор' 'Overview'
-        $homeItem.Children[1].Text = T 'проверка и план' 'checks and plan'
+    for ($i = 0; $i -lt $navKeys.Count; $i++) {
+        $key = $navKeys[$i]
+        $item = $ui.Nav.Items[$i]
+        if ($navNames[$key]) {
+            $item.Children[1].Text = T $navNames[$key][0] $navNames[$key][1]
+        } else {
+            $item.Children[1].Text = if ($key -eq 'games') { T 'Игры и графика' 'Games & graphics' } else { Get-CatTitle $key }
+            $count = @($avail | Where-Object { $_.Cat -eq $key -and $state[$_.Name] }).Count
+            $item.Children[2].Text = if ($count) { "$count" } else { '' }
+        }
     }
     $ui.BtnRun.IsEnabled = $on -gt 0
-    $t = $ui.Nav.Items[$Categories.Count + 1]
-    if ($t) { $t.Children[0].Text = T 'Инструменты' 'Tools'; $t.Children[1].Text = T 'проверки, очистка, откат' 'checks, cleanup, undo' }
 }
 
 function New-OptionCard($o) {
@@ -433,7 +449,7 @@ function New-OptionCard($o) {
     }
     [void]$text.Children.Add($head)
     $desc = Get-OptDesc $o
-    if ($desc) { $d = New-Text $desc 13 '#8A90A2'; $d.Margin = Thick 0 3 24 0; [void]$text.Children.Add($d) }
+    if ($desc) { $d = New-Text $desc 13 '#A2B0C7'; $d.Margin = Thick 0 3 24 0; [void]$text.Children.Add($d) }
     [System.Windows.Controls.Grid]::SetColumn($text, 0)
 
     $cb = New-Object System.Windows.Controls.CheckBox
@@ -464,7 +480,7 @@ function Show-Category([string]$key) {
         'apps'     { T 'Приложения удаляются у всех пользователей и из образа Windows, чтобы не вернулись. Xbox и Microsoft Store не трогаются. Вернуть: Инструменты → «Откатить настройку» или из Store.' 'Apps are removed for all users and from the Windows image so they do not come back. Xbox and the Microsoft Store are kept. To restore: Tools → "Undo setup" or the Store.' }
         default    { $null }
     }
-    if ($hintText) { $hint = New-Text $hintText 13 '#8A90A2'; $hint.Margin = Thick 0 0 0 10; [void]$ui.List.Children.Add($hint) }
+    if ($hintText) { $hint = New-Text $hintText 13 '#A2B0C7'; $hint.Margin = Thick 0 0 0 10; [void]$ui.List.Children.Add($hint) }
     if ($key -eq 'programs') {
         foreach ($g in $ProgramGroups) {
             [void]$ui.List.Children.Add((New-GroupHeader $(if ($global:OptLang -eq 'en') { $g.En } else { $g.Ru })))
@@ -545,6 +561,7 @@ function Set-Busy([bool]$busy) {
     $ui.RunPanel.Visibility = if ($busy) { 'Visible' } else { 'Collapsed' }
     $ui.BottomBar.Visibility = if ($busy) { 'Collapsed' } else { 'Visible' }
     $ui.Summary.Visibility = if ($busy) { 'Collapsed' } else { 'Visible' }
+    $ui.Search.IsEnabled = -not $busy
     $ui.BtnRu.IsEnabled = -not $busy; $ui.BtnEn.IsEnabled = -not $busy
 }
 
@@ -577,6 +594,7 @@ function Complete-Run($ev) {
     $runTimer.Stop()
     $ui.RunBar.Value = $ui.RunBar.Maximum
     $ui.RunSub.Text = ''
+    foreach ($opt in $Options | Where-Object Name -like 'Pause*') { $state[$opt.Name] = $false }
     if ($ev) {
         $r.Report = [string]$ev.report; $r.ReportDir = [string]$ev.dir; $r.Restart = [bool]$ev.restart
         $manual = @($ev.manual | Where-Object { $_ }).Count
@@ -615,7 +633,7 @@ function Invoke-RunEvent($ev) {
         'ok'       { Add-RunLine ('✓  ' + $ev.text) '#6FD49A' }
         'warn'     { Add-RunLine ('!  ' + $ev.text) '#F2C14E' }
         'fail'     { Add-RunLine ('✗  ' + $ev.text) '#FF8A80' }
-        'info'     { Add-RunLine ('    ' + $ev.text) '#8A90A2' }
+        'info'     { Add-RunLine ('    ' + $ev.text) '#A2B0C7' }
         'progress' { $ui.RunSub.Text = [string]$ev.text }
         'ask' {
             # Пока открыт вопрос, таймер стоит — иначе он покажет его второй раз
@@ -707,29 +725,10 @@ function Start-StateCheck {
 }
 
 # Новая версия на GitHub — кнопка в заголовке
-function Start-UpdateCheck {
-    Start-Background {
-        param($root, $lang, $arg)
-        try {
-            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-            $r = Invoke-RestMethod -Uri "https://api.github.com/repos/$arg/releases/latest" -Headers @{ 'User-Agent' = 'OptimizerPC' } -TimeoutSec 8 -UseBasicParsing
-            [pscustomobject]@{ Tag = [string]$r.tag_name; Url = [string]$r.html_url }
-        } catch { $null }
-    } {
-        param($res)
-        $r = $res | Select-Object -First 1
-        if (-not $r -or -not $r.Tag) { return }
-        try {
-            $latest = [version]($r.Tag -replace '^[vV]', '')
-            if ($latest -gt [version]$OptVersion) {
-                $script:updateUrl = $r.Url
-                $ui.BtnUpdate.Content = (T 'Доступна версия {0}' 'Version {0} is available') -f $latest
-                $ui.BtnUpdate.Visibility = 'Visible'
-            }
-        } catch { $null = $_ }
-    } $OptRepo
-}
-$ui.BtnUpdate.Add_Click({ if ($script:updateUrl) { Start-Process $script:updateUrl } })
+$ui.BtnUpdate.Add_Click({
+    if ($script:newFile) { Invoke-Item -LiteralPath (Split-Path $script:newFile) }
+    else { Open-WorkspacePage 'history'; Start-UpdateCheck -Download; Show-History }
+})
 
 # ------------------------------------------------------------------
 #  Инструменты
@@ -748,7 +747,7 @@ function Show-Diagnostics {
     $w = New-SubWindow (T 'Диагностика ПК' 'PC diagnostics') 700 640
     $d = New-DialogGrid (T 'То, что сильнее всего влияет на FPS и не исправляется переключателями. Ничего не меняется.' 'What affects FPS the most and cannot be fixed with a toggle. Nothing is changed.')
     $w.Content = $d.Grid
-    [void]$d.Panel.Children.Add((New-Text (T 'Проверяю монитор, память, диски...' 'Checking monitor, memory, drives...') 14 '#8A90A2'))
+    [void]$d.Panel.Children.Add((New-Text (T 'Проверяю монитор, память, диски...' 'Checking monitor, memory, drives...') 14 '#A2B0C7'))
     $script:diagPanel = $d.Panel
     Start-Background {
         param($root, $lang, $arg)
@@ -768,11 +767,11 @@ function Show-Diagnostics {
             $color = switch ($item.Status) { 'bad' { '#FF8A80' } 'warn' { '#F2C14E' } 'info' { '#7FB0FF' } default { '#6FD49A' } }
             $mark = switch ($item.Status) { 'bad' { '✗' } 'warn' { '!' } 'info' { 'i' } default { '✓' } }
             [void]$sp.Children.Add((New-Text "$mark  $($item.Title)" 15 $color 'SemiBold'))
-            if ($item.Detail) { $t = New-Text $item.Detail 13 '#8A90A2'; $t.Margin = Thick 0 3 0 0; [void]$sp.Children.Add($t) }
+            if ($item.Detail) { $t = New-Text $item.Detail 13 '#A2B0C7'; $t.Margin = Thick 0 3 0 0; [void]$sp.Children.Add($t) }
             $card.Child = $sp
             [void]$p.Children.Add($card)
         }
-        if (-not $p.Children.Count) { [void]$p.Children.Add((New-Text (T 'Не удалось получить сведения.' 'Could not get the information.') 14 '#8A90A2')) }
+        if (-not $p.Children.Count) { [void]$p.Children.Add((New-Text (T 'Не удалось получить сведения.' 'Could not get the information.') 14 '#A2B0C7')) }
     } $hw
     [void]$w.ShowDialog()
     $script:diagPanel = $null
@@ -783,7 +782,7 @@ function Show-Startup {
     $d = New-DialogGrid (T 'Что запускается вместе с Windows. Выключенное не удаляется — просто не стартует само. То же, что в диспетчере задач.' 'What starts with Windows. Disabled items are not removed, they just do not start by themselves. Same as in Task Manager.')
     $w.Content = $d.Grid
     $apps = @(Get-StartupApps)
-    if (-not $apps) { [void]$d.Panel.Children.Add((New-Text (T 'Вместе с Windows ничего не запускается.' 'Nothing starts with Windows.') 14 '#8A90A2')) }
+    if (-not $apps) { [void]$d.Panel.Children.Add((New-Text (T 'Вместе с Windows ничего не запускается.' 'Nothing starts with Windows.') 14 '#A2B0C7')) }
     foreach ($a in $apps) {
         $card = New-Card
         $g = New-TwoColumns
@@ -888,7 +887,7 @@ $ToolDiag    = { Show-Diagnostics }
 $ToolCheck   = { Save-Choice; Start-Tool 'Check-Setup.ps1' }
 $ToolVerify  = { Start-Tool 'Verify-Setup.ps1' -Elevated }
 $ToolStartup = { Show-Startup }
-$ToolClean   = { Start-Tool 'Cleanup.ps1' -Elevated }
+$ToolClean   = { Open-WorkspacePage 'maintenance'; Start-Review 'cache' }
 $ToolUpdate  = { Start-Tool 'Update-Programs.ps1' -Elevated }
 $ToolRepair  = { Start-Tool 'Repair-Windows.ps1' -Elevated }
 $ToolGuide   = { $g = Join-Path $root 'Guide.html'; if (Test-Path -LiteralPath $g) { Start-Process -FilePath $g } }
@@ -957,8 +956,8 @@ function Show-Tools {
         @{ Title = (T 'Обслуживание' 'Maintenance'); Items = @(
             @{ Title = (T 'Автозагрузка' 'Startup apps'); Button = (T 'Открыть' 'Open'); Action = $ToolStartup
                Desc = (T 'Что запускается вместе с Windows — выключи лишнее.' 'What starts with Windows: turn off what you do not need.') }
-            @{ Title = (T 'Очистка диска' 'Disk cleanup'); Button = (T 'Очистить' 'Clean'); Action = $ToolClean
-               Desc = (T 'Временные файлы, кэш обновлений, отчёты об ошибках. Покажет, сколько освободилось. Кэш шейдеров не трогает.' 'Temp files, update cache, error reports. Shows how much was freed. Shader caches are kept.') }
+            @{ Title = (T 'Очистка диска' 'Disk cleanup'); Button = (T 'Анализ' 'Analyze'); Action = $ToolClean
+               Desc = (T 'Оцени объём, затем отметь нужные категории. Папки шейдеров пропускаются.' 'Review sizes, then select categories. Shader folders are skipped.') }
             @{ Title = (T 'Обновить программы' 'Update programs'); Button = (T 'Обновить' 'Update'); Action = $ToolUpdate
                Desc = (T 'Все программы, которые знает winget, одной кнопкой. Сначала покажет список.' 'Every program winget knows about, in one go. Shows the list first.') }
             @{ Title = (T 'Восстановить файлы Windows' 'Repair Windows files'); Button = (T 'Запустить' 'Run'); Action = $ToolRepair
@@ -989,7 +988,7 @@ function Show-Tools {
             $grid = New-TwoColumns
             $text = New-Object System.Windows.Controls.StackPanel
             [void]$text.Children.Add((New-Text $tool.Title 15 $color 'SemiBold'))
-            $d = New-Text $tool.Desc 13 '#8A90A2'; $d.Margin = Thick 0 3 24 0; [void]$text.Children.Add($d)
+            $d = New-Text $tool.Desc 13 '#A2B0C7'; $d.Margin = Thick 0 3 24 0; [void]$text.Children.Add($d)
             [System.Windows.Controls.Grid]::SetColumn($text, 0)
             $btn = New-Object System.Windows.Controls.Button
             $btn.Style = $window.FindResource('Btn'); $btn.Content = $tool.Button; $btn.MinWidth = 120
@@ -1008,6 +1007,23 @@ function Show-Tools {
 function Show-Current {
     $i = $ui.Nav.SelectedIndex
     if ($i -lt 0) { return }
+    $query = $ui.Search.Text.Trim()
+    if ($query) {
+        $ui.List.Children.Clear()
+        $hits = @($Options | Where-Object { ($_.Name,$_.Ru,$_.En,$_.DescRu,$_.DescEn -join ' ').IndexOf($query,[StringComparison]::OrdinalIgnoreCase) -ge 0 })
+        $ui.CatTitle.Text = (T 'Найдено настроек · ' 'Matching options · ') + $hits.Count
+        foreach ($o in $hits) { [void]$ui.List.Children.Add((New-OptionCard $o)) }
+        $ui.Scroll.ScrollToTop()
+        return
+    }
+    $ui.Scroll.ScrollToTop()
+    switch ($navKeys[$i]) {
+        'monitor' { Show-Monitor; return }
+        'frames' { Show-Frames; return }
+        'internet' { Show-Internet; return }
+        'maintenance' { Show-Maintenance; return }
+        'history' { Show-History; return }
+    }
     if ($navKeys[$i] -eq 'overview') { Show-Overview; $ui.Scroll.ScrollToTop(); return }
     if ($navKeys[$i] -eq 'tools') { Show-Tools } else { Show-Category $navKeys[$i] }
 }
@@ -1017,7 +1033,8 @@ function Show-Current {
 # ------------------------------------------------------------------
 function Apply-Lang {
     $window.Title = (T 'Оптимизация ПК' 'PC Optimizer') + " $OptVersion"
-    $ui.AppTitle.Text = T 'Оптимизация ПК' 'PC Optimizer'
+    $ui.AppTitle.Text = 'OptimizerPC'
+    $ui.Placeholder.Text = T 'Поиск  ·  Ctrl+F' 'Search  ·  Ctrl+F'
     $ui.AppVer.Text = $OptVersion
     $ui.SysLine.Text = Get-SystemLine
     $ui.PresetLabel.Text = T 'Набор:' 'Preset:'
@@ -1027,11 +1044,11 @@ function Apply-Lang {
     $ui.BtnMin.ToolTip = T 'Точка восстановления, игровой режим, оконная оптимизация и выход из экономии энергии. Выбор программ сохранится.' 'Restore point, Game Mode, windowed optimizations and Power saver correction. Keeps program selections.'
     $ui.BtnDefaults.ToolTip = T 'Базовые настройки, звук, фон Edge и раздача обновлений при поддержке. Выбор программ сохранится.' 'Basic settings, audio, Edge background activity and update sharing where supported. Keeps program selections.'
     $ui.BtnMax.ToolTip = T 'Рекомендуемые настройки и отключение захвата Xbox Game Bar. Программы выбираются отдельно.' 'Recommended settings plus disabling Xbox Game Bar capture. Program choices are separate.'
-    $ui.BtnRun.Content = T 'Запустить настройку' 'Start setup'
+    $ui.BtnRun.Content = T 'Применить план' 'Apply plan'
     $ui.BtnReport.Content = T 'Открыть отчёт' 'Open report'
     $ui.BtnBack.Content = T 'К настройкам' 'Back to settings'
     $ui.BtnRestart.Content = T 'Перезагрузить сейчас' 'Restart now'
-    $active = '#1F2A44'; $idle = '#20242E'
+    $active = '#173D40'; $idle = '#20242E'
     $ui.BtnRu.Background = Brush $(if ($global:OptLang -eq 'ru') { $active } else { $idle })
     $ui.BtnEn.Background = Brush $(if ($global:OptLang -eq 'en') { $active } else { $idle })
     Update-Summary
@@ -1047,32 +1064,49 @@ function Set-Lang([string]$l) {
 
 # Слева: категории и «Инструменты»
 foreach ($k in $navKeys) {
-    $sp = New-Object System.Windows.Controls.StackPanel
-    if ($k -eq 'tools') { $sp.Margin = Thick 0 10 0 0 }
-    [void]$sp.Children.Add((New-Text '' 14 '#E8EAF0' 'SemiBold'))
-    [void]$sp.Children.Add((New-Text '' 12 '#8A90A2'))
+    $sp = New-Object Windows.Controls.Grid
+    $sp.Width = 203
+    if ($k -in 'tools','programs') { $sp.Margin = Thick 0 6 0 0 }
+    $icon = New-Text ([string][char]$navIcons[$ui.Nav.Items.Count]) 15 '#7ADFCC'
+    $icon.FontFamily = 'Segoe MDL2 Assets'; $icon.VerticalAlignment = 'Center'
+    $label = New-Text '' 13 '#E4EAF6' 'SemiBold'; $label.Margin = Thick 26 0 17 0
+    $badge = New-Text '' 12 '#7ADFCC'; $badge.HorizontalAlignment = 'Right'
+    foreach ($child in $icon,$label,$badge) { [void]$sp.Children.Add($child) }
     [void]$ui.Nav.Items.Add($sp)
 }
-$ui.Nav.Add_SelectionChanged({ Show-Current })
+$ui.Nav.Add_SelectionChanged({ $ui.Search.Clear(); Show-Current })
+$ui.Search.Add_TextChanged({
+    $ui.Placeholder.Visibility = if ($ui.Search.Text.Length) { 'Collapsed' } else { 'Visible' }
+    Show-Current
+})
+$window.Add_PreviewKeyDown({ param($control,$keyEvent)
+    if ($ui.MainPanel.Visibility -ne 'Visible') { return }
+    if ($keyEvent.Key -eq 'Escape') { $ui.Search.Clear() }
+    if ($keyEvent.Key -eq 'F' -and [Windows.Input.Keyboard]::Modifiers -eq 'Control') { [void]$ui.Search.Focus(); $ui.Search.SelectAll() }
+})
 $ui.BtnRu.Add_Click({ Set-Lang 'ru' })
 $ui.BtnEn.Add_Click({ Set-Lang 'en' })
 $ui.BtnMin.Add_Click({ Set-Preset 'min' })
 $ui.BtnDefaults.Add_Click({ Set-Preset 'recommended' })
 $ui.BtnMax.Add_Click({ Set-Preset 'max' })
 
-$ui.BtnRun.Add_Click({
+function Invoke-SelectedPlan {
+    $conflicts = @(Get-PlanConflict $state)
+    if ($conflicts.Count) { [void][Windows.MessageBox]::Show($window, ($conflicts -join [Environment]::NewLine),'OptimizerPC'); return }
     $avail = @($Options | Where-Object { -not $problem[$_.Name] })
     $on = @($avail | Where-Object { $state[$_.Name] }).Count
     $plan = Get-SelectionSummary $state $problem
     if (-not $plan.Total) { return }
     $lines = @((T 'Применить выбранные изменения?' 'Apply selected changes?'),
         ((T 'Пунктов {0}  ·  Драйверы {1}  ·  Программы {2}  ·  Удаление приложений {3}' 'Items {0}  ·  Drivers {1}  ·  Programs {2}  ·  App removals {3}') -f $on,$plan.Drivers,$plan.Install,$plan.Remove))
-    if ($plan.Sensitive.Count) { $lines += $plan.Sensitive }
+    if ($plan.Total -le 10) {
+        $lines += @($avail | Where-Object { $state[$_.Name] } | ForEach-Object { '• ' + (Get-OptTitle $_) })
+    } elseif ($plan.Sensitive.Count) { $lines += $plan.Sensitive }
     if ($plan.Remove) { $lines += T 'Удаление затронет всех пользователей. Возврат через Store.' 'App removal affects all users. Reinstall via Store.' }
     if ($state.GameGpuPreference -and -not $problem.GameGpuPreference) { $lines += $script:OptGameExecutable }
     if ($state.CreateRestorePoint) { $lines += T 'Сначала программа попытается создать точку восстановления.' 'Setup will first try to create a restore point.' }
     else { $lines += T 'Создание точки восстановления отключено.' 'Restore point creation is off.' }
-    $lines += T 'Проверь список в разделе «Обзор» → «План изменений».' 'Review the list under Overview → Review plan.'
+    $lines += T 'Проверь список в разделе «Обзор» → «План».' 'Review the list under Overview → Plan.'
     $msg = $lines -join [Environment]::NewLine
     if ([System.Windows.MessageBox]::Show($window, $msg, (T 'Оптимизация ПК' 'PC Optimizer'), 'YesNo', 'Question') -ne 'Yes') { return }
 
@@ -1088,7 +1122,8 @@ $ui.BtnRun.Add_Click({
     Start-Run 'Setup-Windows.ps1' "-SettingsFile `"$settings`"" (T 'Идёт настройка' 'Setting up')
     if ($script:run -and -not $script:run.Done) { $script:run.SettingsPath = $settings }
     else { Remove-Item -LiteralPath $settings -ErrorAction Ignore }
-})
+}
+$ui.BtnRun.Add_Click({ Invoke-SelectedPlan })
 
 $window.Add_Closing({ param($s, $e)
     $r = $script:run
@@ -1096,6 +1131,12 @@ $window.Add_Closing({ param($s, $e)
         $q = T 'Работа ещё идёт. Закрыть окно? Она продолжится без него, а на вопросы будет ответ «нет».' 'Work is still in progress. Close the window? It will continue without it and answer "no" to any questions.'
         if ([System.Windows.MessageBox]::Show($s, $q, 'OptimizerPC', 'YesNo', 'Warning') -ne 'Yes') { $e.Cancel = $true; return }
     }
+    if ($script:reviewBusy -and $script:reviewTask -eq 'clean') {
+        [void][Windows.MessageBox]::Show($s,(T 'Дождись завершения очистки.' 'Wait for cleanup to finish.'),'OptimizerPC')
+        $e.Cancel = $true
+        return
+    }
+    if ($script:live) { $script:live.Stop = $true }
     Save-Choice
 })
 $window.Add_ContentRendered({ Start-StateCheck; Start-OverviewScan; Start-UpdateCheck })
