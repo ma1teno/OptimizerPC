@@ -4,7 +4,7 @@
 
 ## Новое в 2.0
 
-- **Обзор** объясняет найденные ограничения. Кнопка **Применить исправления** заменяет старый выбор списком исправлений и точкой восстановления. Перед применением будет запрос подтверждения. При питании от батареи автоматический выбор сохраняет схему экономии. Если свободно меньше 10 ГБ или нет данных о диске, автоматический выбор пропускает подкачку.
+- **Обзор** объясняет найденные ограничения. Кнопка **Проверить и применить** заменяет старый выбор списком исправлений и точкой восстановления. Перед применением будет запрос подтверждения. При питании от батареи автоматический выбор сохраняет схему экономии. Если свободно меньше 10 ГБ или нет данных о диске, автоматический выбор пропускает подкачку.
 - **Ctrl+F** ищет по названию и описанию на обоих языках. Esc возвращает текущий раздел. Противоречащие друг другу схемы питания и настройки установки драйверов блокируются до запуска.
 - **Мониторинг** строит графики CPU, GPU и выделения памяти. Можно посмотреть активность логических процессоров, расход видеопамяти, дисковую и сетевую нагрузку. Для дополнительных температур и частот запусти Libre Hardware Monitor с доступными датчиками WMI. Если счётчик недоступен, приложение показывает прочерк.
 - **Замер FPS** позволяет скачать [PresentMon CLI 2.6.1 x64](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1), выбрать процесс и записать 60 секунд. Перед запуском проверяется SHA-256, потребуется подтверждение Windows. Встроенный анализ CSV также работает без загрузки PresentMon.
@@ -22,8 +22,8 @@
 
 1. Сверь номер выпуска. Если есть `SHA256SUMS.txt`, сравни хеш выбранного файла с выводом `Get-FileHash .\OptimizerPC.exe` или `Get-FileHash .\OptimizerPC.zip`. При несовпадении не запускай файл. Открой EXE или распакуй ZIP целиком и запусти `OptimizerPC.bat`.
 2. Открой **Обзор**. Проверь частоту дисплея, схему питания, доступную память и автозагрузку. Для замера под нагрузкой нажми **Замерить 60 с** и вернись в игру. Результат останется в окне до следующего замера или выхода.
-3. Если обнаружены ограничения, нажми **Применить исправления**. Программа заменит весь прежний выбор, добавит точку восстановления и запросит подтверждение. Для ручной настройки нажми **Снять всё** и выбери пункты самостоятельно.
-4. Проверь **Мой план**, особенно при обновлении с предыдущей версии. Нажми **Применить план**, подтверди изменения и запрос Windows. Сохрани открытые документы до перезапуска Проводника или ПК.
+3. Если обнаружены ограничения, нажми **Проверить и применить**. Программа заменит весь прежний выбор, добавит точку восстановления и запросит подтверждение. Для ручной настройки нажми **Снять всё** и выбери пункты самостоятельно.
+4. Открой **План** внизу окна, сними лишние пункты и нажми **Готово**. **Отмена** сохранит прежний выбор. Нажми **Применить план**, подтверди изменения и запрос Windows. Сохрани открытые документы до перезапуска Проводника или ПК.
 5. После перезагрузки открой **Инструменты → Проверить результат**. Для сравнения среднего FPS, 1% low и P99 используй две записи PresentMon из одной сцены. См. [инструкцию](PERFORMANCE.md).
 
 ## Что выбирается
@@ -56,7 +56,7 @@
 
 ## English
 
-This branch is the 2.0 preview. The stable release is 1.3.0. Use the same version for setup and undo. OptimizerPC is a Windows 11 gaming utility with Russian and English UI. Run the EXE or extract the entire ZIP and run OptimizerPC.bat. Open **Overview** to inspect display modes, CPU power limits, startup entries and memory headroom. **Sample 60 s** measures CPU and memory while you play. **Apply fixes** replaces previous choices and asks for confirmation. No game profiles are required.
+This branch is the 2.0 preview. The stable release is 1.3.0. Use the same version for setup and undo. OptimizerPC is a Windows 11 gaming utility with Russian and English UI. Run the EXE or extract the entire ZIP and run OptimizerPC.bat. Open **Overview** to inspect display modes, CPU power limits, startup entries and memory headroom. **Sample 60 s** measures CPU and memory while you play. Use **Plan** at the bottom of any page to review your selection. Uncheck unwanted items and click **Done** to update the plan or **Cancel** to keep your selection. **Review and apply** replaces previous choices and asks for confirmation. No game profiles are required.
 
 Use Ctrl+F to search. Monitor shows live charts. Frame capture uses a separately downloaded, hash-checked PresentMon 2.6.1 x64 executable. Network tests contact Cloudflare and optionally Google DNS. The loaded test downloads up to 32 MB. Cleanup shows file sizes before deletion. History supports undo by run and optional update downloads with manual launch. Review saved choices before setup. Presets retain selected program installs. Optional controls cover AC CPU limits, Delivery Optimization bandwidth, Widgets, search highlights, Edge tab sleep, paging and GPU preferences. Some changes affect every user. Check the report after restart and compare two PresentMon captures to assess results. FPS gains depend on your workload.
 

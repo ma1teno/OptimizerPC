@@ -5,7 +5,7 @@ function New-OverviewButton([string]$title, [scriptblock]$action, [bool]$primary
     $b.Content = $title
     $b.Margin = Thick 0 0 7 6
     $b.Padding = Thick 12 7 12 7
-    if ($primary) { $b.Background = Brush '#315FBB' }
+    if ($primary) { $b.Background = Brush '#64E5C6'; $b.Foreground = Brush '#092422'; $b.FontWeight = 'SemiBold' }
     $b.Add_Click($action)
     return $b
 }
@@ -23,6 +23,9 @@ function Add-OverviewRow([string]$label, [string]$detail, [string]$actionTitle, 
     [void]$grid.Children.Add($sp)
     $btn = New-OverviewButton $actionTitle $action
     $btn.VerticalAlignment = 'Center'
+    $btn.Margin = Thick 0 0 0 0
+    $btn.FontSize = 13
+    if ($attention) { $card.BorderBrush = Brush '#554330' }
     [Windows.Controls.Grid]::SetColumn($btn, 1)
     [void]$grid.Children.Add($btn)
     $card.Child = $grid
@@ -66,16 +69,31 @@ function Open-WorkspacePage($key) {
     $ui.Nav.SelectedIndex = [array]::IndexOf($navKeys, $key)
 }
 
-function Add-MetricStrip($titles, $values) {
+function Add-MetricStrip($titles, $values, $icons = @()) {
     $grid = New-Object Windows.Controls.Primitives.UniformGrid
     $grid.Columns = $titles.Count
+    $grid.Margin = Thick -5 0 -5 4
+    $colors = '#65E7C8','#8BB7FF','#B9A6FF','#F6C27B'
     for ($i = 0; $i -lt $titles.Count; $i++) {
-        $card = New-Card; $card.Margin = Thick 0 0 6 8
-        $card.Background = Brush '#202939'
+        $card = New-Card
+        $card.Margin = Thick 5 0 5 8
+        $card.Padding = Thick 14 12 14 12
         $col = New-Object Windows.Controls.StackPanel
-        [void]$col.Children.Add((New-Text $titles[$i] 12 '#B1C1D8'))
-        [void]$col.Children.Add((New-Text $values[$i] 19 '#EAF3FF' 'SemiBold'))
-        $card.Child = $col; [void]$grid.Children.Add($card)
+        $head = New-Object Windows.Controls.DockPanel
+        if ($icons.Count) {
+            $icon = New-Text ([string][char]$icons[$i]) 16 $colors[$i]
+            $icon.FontFamily = 'Segoe MDL2 Assets'
+            $icon.Margin = Thick 0 0 8 0
+            $icon.VerticalAlignment = 'Center'
+            [void]$head.Children.Add($icon)
+        }
+        [void]$head.Children.Add((New-Text $titles[$i] 13 '#B9C9E0'))
+        [void]$col.Children.Add($head)
+        $value = New-Text $values[$i] 23 '#F2F6FF' 'SemiBold'
+        $value.Margin = Thick 0 4 0 0
+        [void]$col.Children.Add($value)
+        $card.Child = $col
+        [void]$grid.Children.Add($card)
     }
     [void]$ui.List.Children.Add($grid)
 }
@@ -86,34 +104,50 @@ function Show-Overview {
     $scan = $script:overview
     $plan = Get-SelectionSummary $state $problem
     $card = New-Card
-    $card.Background = Brush '#163337'
-    $card.Padding = Thick 20 17 20 12
+    $card.Background = [Windows.Media.LinearGradientBrush]::new((Brush '#15273A').Color,(Brush '#143739').Color,10.0)
+    $card.BorderBrush = Brush '#265156'
+    $card.Padding = Thick 22 0 6 0
+    $grid = New-TwoColumns
+    $chip = $window.FindResource('Chip').LoadContent()
+    [Windows.Controls.Grid]::SetColumn($chip,1)
+    [void]$grid.Children.Add($chip)
     $sp = New-Object Windows.Controls.StackPanel
-    $card.Child = $sp
+    $sp.VerticalAlignment = 'Center'
+    $sp.Margin = Thick 0 16 0 10
+    [void]$grid.Children.Add($sp)
+    $card.Child = $grid
     $quick = @(Get-QuickFixes $scan)
-    $title = if ($quick.Count) { (T 'Можно исправить · {0}' 'Suggested fixes · {0}') -f $quick.Count }
-        elseif ($scan) { T 'Базовые проверки завершены' 'Basic checks complete' }
-        else { T 'Умная оптимизация' 'Smart optimization' }
-    [void]$sp.Children.Add((New-Text $title 21 '#86F1D8' 'SemiBold'))
+    $title = if ($quick.Count) { T 'Быстрая оптимизация' 'Quick optimization' }
+        elseif ($scan) { T 'Проверка завершена' 'Scan complete' }
+        elseif ($script:checkingOverview) { T 'Проверяем систему…' 'Checking your system…' }
+        else { T 'Проверка системы' 'System check' }
+    $head = New-Object Windows.Controls.WrapPanel
+    [void]$head.Children.Add((New-Text $title 21 '#F1F8FF' 'SemiBold'))
+    if ($quick.Count) {
+        [void]$head.Children.Add((New-Badge ((T 'Исправления · ' 'Fixes · ') + $quick.Count) '#214D4E' '#86F1D8'))
+    }
+    [void]$sp.Children.Add($head)
     $details = if ($quick.Count) {
-        @(Get-SmartAdvice $scan) + (T 'Будет выбран только этот список и точка восстановления.' 'Only these fixes and a restore point will be selected.')
-    } elseif ($scan) { T 'Для доступных проверок нет автоматических исправлений. Проверь рекомендации ниже.' 'No automatic fixes for the available checks. See recommendations below.' }
-    else { T 'Во время проверки настройки Windows сохраняются без изменений.' 'Checks leave your settings unchanged.' }
-    $t = New-Text ($details -join [Environment]::NewLine) 13 '#CCDFE3'
-    $t.Margin = Thick 0 5 0 12
+        @(Get-SmartAdvice $scan) + (T 'Эти исправления и точка восстановления заменят текущий план.' 'These fixes and a restore point will replace your current plan.')
+    } elseif ($scan) { T 'Для проверенных настроек нет автоматических исправлений. Ниже можно проверить нагрузку в игре и параметры системы.' 'No automatic fixes for the settings checked. Review system settings or measure load in a game below.' }
+    elseif ($script:checkingOverview) { T 'Проверяем питание, память и экраны. Настройки Windows не изменятся.' 'Checking power, memory and displays. Windows settings will stay unchanged.' }
+    else { T 'Нет данных. Нажми «Обновить», чтобы повторить проверку.' 'No data available. Click Refresh to retry.' }
+    $t = New-Text ($details -join [Environment]::NewLine) 13 '#CDDBEA'
+    $t.Margin = Thick 0 6 0 14
     [void]$sp.Children.Add($t)
     $bar = New-Object Windows.Controls.WrapPanel
     if ($quick.Count) {
-        $smart = New-OverviewButton (T 'Применить исправления' 'Apply fixes') {
+        $smart = New-OverviewButton (T 'Проверить и применить' 'Review and apply') {
             $fixes = @(Get-QuickFixes $script:overview)
             if ($fixes.Count) { Set-QuickSelection ($fixes + 'CreateRestorePoint'); Invoke-SelectedPlan }
-        }
-        $smart.Background = Brush '#70E8CC'; $smart.Foreground = Brush '#102428'; $smart.FontWeight = 'SemiBold'
+        } $true
+        $smart.Name = 'QuickFix'
         [void]$bar.Children.Add($smart)
     }
-    [void]$bar.Children.Add((New-OverviewButton ((T 'Мой план · ' 'Plan · ') + $plan.Total) { Show-Plan }))
-    [void]$bar.Children.Add((New-OverviewButton (T 'Снять всё' 'Clear all') { Set-QuickSelection @() }))
-    [void]$bar.Children.Add((New-OverviewButton (T 'Обновить' 'Refresh') { Start-OverviewScan }))
+    $refresh = New-OverviewButton (T 'Обновить' 'Refresh') { Start-OverviewScan }
+    $refresh.IsEnabled = -not $script:checkingOverview
+    $refresh.Background = Brush '#2C4155'
+    [void]$bar.Children.Add($refresh)
     [void]$sp.Children.Add($bar)
     [void]$ui.List.Children.Add($card)
     if ($plan.Remove -or $plan.Drivers -or $plan.Install) {
@@ -122,17 +156,13 @@ function Show-Overview {
     if ($plan.Sensitive.Count) {
         [void]$ui.List.Children.Add((New-Text ((T 'Проверь перед запуском · ' 'Review before setup · ') + ($plan.Sensitive -join ', ')) 14 '#F2C14E'))
     }
-    if (-not $scan) {
-        $msg = if ($script:checkingOverview) { T 'Проверяю питание, память и экраны…' 'Checking power, memory and displays…' } else { T 'Нет данных. Нажми «Обновить».' 'No data available. Click Refresh.' }
-        [void]$ui.List.Children.Add((New-Text $msg 14 '#A8B1C4'))
-        return
-    }
-    [void]$ui.List.Children.Add((New-GroupHeader ((T 'Состояние ПК  /  ' 'PC status  /  ') + $scan.Time)))
+    if (-not $scan) { return }
+    [void]$ui.List.Children.Add((New-GroupHeader ((T 'Состояние ПК   ·   ' 'PC status   ·   ') + $scan.Time)))
     $ram = if ($null -ne $scan.Available) { "$($scan.Available) " + (T 'ГБ' 'GB') } else { '—' }
     $hz = if ($scan.Displays.Count) { ($scan.Displays.Hz -join ' / ') + (T ' Гц' ' Hz') } else { '—' }
     $cpuCap = if ($null -ne $scan.MaxCpu) { "$($scan.MaxCpu)%" } else { '—' }
     $free = if ($null -ne $scan.FreeGB) { "$($scan.FreeGB) " + (T 'ГБ' 'GB') } else { '—' }
-    Add-MetricStrip @((T 'Доступно ОЗУ' 'Available RAM'),(T 'Предел CPU' 'CPU limit'),(T 'Дисплей' 'Display'),(T 'Свободно' 'Disk free')) @($ram,$cpuCap,$hz,$free)
+    Add-MetricStrip @((T 'Доступно ОЗУ' 'Available RAM'),(T 'Предел CPU' 'CPU limit'),(T 'Дисплей' 'Display'),(T 'Свободно' 'Disk free')) @($ram,$cpuCap,$hz,$free) @(0xE950,0xE945,0xE7F4,0xEDA2)
     $lastSetup = if ($scan.Build) { Read-JsonFile $OptAppliedFile }
     if ($lastSetup.Build -and $scan.Build -and $scan.Build -ne $lastSetup.Build) {
         Add-OverviewRow (T 'Изменилась сборка Windows' 'Windows build changed') (T 'Сверь сохранённые настройки после обновления системы.' 'Verify saved settings after the system update.') (T 'Сверить' 'Verify') $ToolVerify $true
@@ -156,7 +186,7 @@ function Show-Overview {
         if ($pressure) { $detail += T ' Проверь фоновые процессы и файл подкачки.' ' Check background apps and paging.' }
         Add-OverviewRow $line $detail (T 'Повторить' 'Repeat') { Start-LoadCheck } $pressure
     } else {
-        $detail = if ($script:loadFailed) { T 'Счётчики недоступны. Попробуй ещё раз.' 'Counters unavailable. Try again.' } else { T 'Запусти замер и вернись в игру. Через минуту здесь появятся пики нагрузки CPU и памяти всей системы.' 'Start sampling and return to your game. Check back in a minute for system CPU and memory peaks.' }
+        $detail = if ($script:loadFailed) { T 'Счётчики недоступны. Попробуй ещё раз.' 'Counters unavailable. Try again.' } else { T 'Вернись в игру после запуска замера. Через минуту здесь появится результат.' 'Start sampling and return to your game. Check back in a minute for system CPU and memory peaks.' }
         Add-OverviewRow (T 'Нагрузка во время игры' 'System load while gaming') $detail (T 'Замерить 60 с' 'Sample 60 s') { Start-LoadCheck } ([bool]$script:loadFailed)
     }
     if ($scan.Recorders -contains 'GameBarFTServer') {

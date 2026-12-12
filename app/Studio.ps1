@@ -15,44 +15,106 @@ function Format-Reading($number, $unit, $digits = 0) {
 function Test-Page($key) { return ($navKeys[$ui.Nav.SelectedIndex] -eq $key -and -not $ui.Search.Text) }
 
 function New-Trend($points,$key,$color) {
-    $graph = New-Object Windows.Shapes.Polyline
-    $graph.Stroke = Brush $color; $graph.StrokeThickness = 2.5
+    $graph = New-Object Windows.Shapes.Path
+    $graph.Stroke = Brush $color
+    $graph.StrokeThickness = 2
     $graph.StrokeLineJoin = 'Round'
+    $geometry = New-Object Windows.Media.PathGeometry
+    $figure = $null
     for ($i=0; $i -lt $points.Count; $i++) {
         $v = $points[$i].$key
-        if ($null -ne $v) { $graph.Points.Add([Windows.Point]::new(700 * $i / 59,100 - [math]::Min(100.0,[double]$v))) }
+        if ($null -eq $v) { $figure = $null; continue }
+        $y = 140 - 1.4 * [math]::Min(100.0,[math]::Max(0.0,[double]$v))
+        $point = [Windows.Point]::new(700 * $i / 59,$y)
+        if (-not $figure) {
+            $figure = New-Object Windows.Media.PathFigure
+            $figure.StartPoint = $point
+            $geometry.Figures.Add($figure)
+        } else {
+            $figure.Segments.Add([Windows.Media.LineSegment]::new($point,$true))
+        }
+        # Mark the most recent reading and any isolated samples.
+        if ($i -eq $points.Count - 1 -or ($figure.Segments.Count -eq 0 -and $null -eq $points[$i+1].$key)) {
+            $geometry.AddGeometry([Windows.Media.EllipseGeometry]::new($point,2,2))
+        }
     }
+    $graph.Data = $geometry
     return $graph
 }
+
+function New-LoadPlot($points, $colors) {
+    $plot = New-Object Windows.Controls.Grid
+    $plot.Margin = Thick 0 14 6 8
+    $drawing = New-Object Windows.Controls.Canvas
+    $drawing.Width = 700; $drawing.Height = 140
+    foreach ($percent in 100,75,50,25,0) {
+        $y = (100 - $percent) * 1.4
+        $line = New-Object Windows.Shapes.Line
+        $line.X1 = 0; $line.X2 = 700; $line.Y1 = $y; $line.Y2 = $y
+        $line.Stroke = Brush '#2B394F'
+        [void]$drawing.Children.Add($line)
+        $tick = New-Text "$percent%" 11 '#98ABC6'
+        $tick.VerticalAlignment = 'Top'
+        $tick.Margin = Thick 0 ($y - 8) 0 0
+        [void]$plot.Children.Add($tick)
+    }
+    foreach ($key in $colors.Keys) {
+        [void]$drawing.Children.Add((New-Trend $points $key $colors[$key]))
+    }
+    $view = New-Object Windows.Controls.Viewbox
+    $view.Child = $drawing; $view.Stretch = 'Fill'; $view.Height = 140
+    $view.Margin = Thick 44 0 0 0
+    [void]$plot.Children.Add($view)
+    if (-not $points.Count) {
+        $message = if ($script:live -and -not $script:live.Done) { T 'Ждём первых показаний…' 'Waiting for readings…' }
+            else { T 'Начни замер и переключись в игру' 'Start sampling and switch to your game' }
+        $note = New-Badge $message '#243044' '#D4E1F7'
+        $note.Padding = Thick 14 7 14 7
+        $note.HorizontalAlignment = 'Center'
+        [void]$plot.Children.Add($note)
+    }
+    return $plot
+}
+
 function Update-LiveChart {
     if (-not (Test-Page 'monitor') -or -not $script:chart) { return }
     $points = @($script:live.Series | Where-Object { $_ })
     $last = $points | Select-Object -Last 1
     $box = $script:chart
     $box.Children.Clear()
-    $drawing = New-Object Windows.Controls.Canvas
-    $drawing.Width = 700; $drawing.Height = 102; $drawing.Background = Brush '#111925'
-    foreach ($y in 10,30,50,70,90) {
-        $line = New-Object Windows.Shapes.Line
-        $line.X1 = 0; $line.X2 = 700; $line.Y1 = $y; $line.Y2 = $y
-        $line.Stroke = Brush '#233043'; [void]$drawing.Children.Add($line)
-    }
-    foreach ($key in 'Cpu','Gpu','Commit') {
-        $color = @{ Cpu='#65ECD3'; Gpu='#7EB4FF'; Commit='#F5BF69' }[$key]
-        [void]$drawing.Children.Add((New-Trend $points $key $color))
-    }
-    $view = New-Object Windows.Controls.Viewbox
-    $view.Child = $drawing; $view.Stretch = 'Fill'; $view.Height = 135
-    [void]$box.Children.Add($view)
-    $legend = New-Object Windows.Controls.WrapPanel
-    foreach ($key in 'Cpu','Gpu','Commit') {
-        $color = @{ Cpu='#65ECD3'; Gpu='#7EB4FF'; Commit='#F5BF69' }[$key]
+    $colors = [ordered]@{ Cpu='#65ECD3'; Gpu='#7EB4FF'; Commit='#F5BF69' }
+    $legend = New-Object Windows.Controls.Primitives.UniformGrid
+    $legend.Columns = 3
+    $legend.Margin = Thick -4 0 -4 4
+    foreach ($key in $colors.Keys) {
+        $color = $colors[$key]
         $caption = @{ Cpu='CPU'; Gpu='GPU'; Commit=(T 'Выделение памяти' 'Commit') }[$key]
         $peak = ($points | Where-Object { $null -ne $_.$key } | Measure-Object -Property $key -Maximum).Maximum
-        $description = $caption + '  ' + (Format-Reading $last.$key '%') + '  ↑ ' + (Format-Reading $peak '%') + '      '
-        [void]$legend.Children.Add((New-Text $description 14 $color 'SemiBold'))
+        $tile = New-Card
+        $tile.Margin = Thick 4 0 4 2
+        $tile.Padding = Thick 12 8 12 8
+        $tile.Background = Brush '#1B2535'
+        $col = New-Object Windows.Controls.StackPanel
+        [void]$col.Children.Add((New-Text ("●  " + $caption) 13 $color 'SemiBold'))
+        $line = New-Object Windows.Controls.WrapPanel
+        [void]$line.Children.Add((New-Text (Format-Reading $last.$key '%') 22 '#F2F6FF' 'SemiBold'))
+        $peakLabel = New-Text ((T 'пик ' 'peak ') + (Format-Reading $peak '%')) 13 '#A8BAD4'
+        $peakLabel.Margin = Thick 10 8 0 0
+        [void]$line.Children.Add($peakLabel)
+        [void]$col.Children.Add($line)
+        $tile.Child = $col
+        [void]$legend.Children.Add($tile)
     }
-    $legend.Margin = Thick 0 12 0 8; [void]$box.Children.Add($legend)
+    [void]$box.Children.Add($legend)
+    [void]$box.Children.Add((New-LoadPlot $points $colors))
+    $axis = New-Object Windows.Controls.Grid
+    $axis.Margin = Thick 44 2 0 12
+    foreach ($alignment in 'Left','Center','Right') {
+        $tick = New-Text (@{Left='1'; Center='30'; Right='60'}[$alignment]) 11 '#98ABC6'
+        $tick.HorizontalAlignment = $alignment
+        [void]$axis.Children.Add($tick)
+    }
+    [void]$box.Children.Add($axis)
     $unit = T ' МБ/с' ' MB/s'
     $values = @(
         ('CPU  ' + (Format-Reading $last.Mhz ' MHz') + '   ' + (Format-Reading $last.Sensors.CpuTemp ' °C')),
@@ -62,13 +124,25 @@ function Update-LiveChart {
         ((T 'Сеть  ' 'Network  ') + (Format-Reading $last.Net $unit 1)),
         ((T 'Доступно ОЗУ  ' 'Available RAM  ') + (Format-Reading $last.Ram ' GB' 1))
     )
-    [void]$box.Children.Add((New-Text ($values -join '     ') 13 '#B9CBE1'))
+    $sensors = New-Object Windows.Controls.Primitives.UniformGrid
+    $sensors.Columns = 3
+    foreach ($value in $values) {
+        $reading = New-Text $value 13 '#C6D6ED'
+        $reading.Margin = Thick 0 2 6 3
+        [void]$sensors.Children.Add($reading)
+    }
+    [void]$box.Children.Add($sensors)
     if ($last.Cores.Count) {
         [void]$box.Children.Add((New-GroupHeader (T 'Логические процессоры · загрузка' 'Logical processors · utilization')))
-        $tiles = New-Object Windows.Controls.WrapPanel
+        $tiles = New-Object Windows.Controls.Primitives.UniformGrid
+        $tiles.Columns = 6
         foreach ($k in $last.Cores.Keys) {
             $v = $last.Cores[$k]
-            $tile = New-Badge ("$k   " + (Format-Reading $v '%')) $(if ($v -ge 90) { '#714526' } else { '#24414A' }) '#E0F7FE'
+            $core = $k -replace '^0,', 'CPU ' -replace '^(\d+),', '$1 / '
+            $tile = New-Badge ("$core   " + (Format-Reading $v '%')) $(if ($v -ge 90) { '#714526' } elseif ($v -ge 60) { '#214F54' } else { '#233548' }) '#E0F7FE'
+            $tile.Padding = Thick 8 4 8 4
+            $tile.Child.FontSize = 12
+            $tile.Child.HorizontalAlignment = 'Center'
             $tile.Margin = Thick 0 0 5 5; [void]$tiles.Children.Add($tile)
         }
         [void]$box.Children.Add($tiles)
@@ -128,13 +202,14 @@ function Show-Monitor {
         else { New-OverviewButton (T 'Начать замер · 60 с' 'Start · 60 s') { Start-LiveChart } $true }
     Add-Actions @($button,(New-OverviewButton (T 'Процессы' 'Processes') { Show-ResourceUsage }),(New-OverviewButton (T 'Автозагрузка' 'Startup') { Show-Startup }))
     $card = New-Card; $panel = New-Object Windows.Controls.StackPanel
+    $card.Margin = Thick 0 6 0 8
     $script:countLabel = New-Text '' 13 '#B8C6D9'; $script:countLabel.Margin = Thick 0 0 0 10
     [void]$panel.Children.Add($script:countLabel)
     $script:chart = New-Object Windows.Controls.StackPanel
     [void]$panel.Children.Add($script:chart)
     $card.Child = $panel; [void]$ui.List.Children.Add($card)
     Update-LiveChart
-    Add-Line (T 'Шкала 0–100%. Стрелка показывает пик. GPU — самый загруженный движок, VRAM — суммарное использование выделенной памяти. Прочерк означает, что данных нет. Для дополнительных датчиков заранее запусти Libre Hardware Monitor.' 'Scale 0–100%. Arrows indicate peaks. GPU is the busiest engine, VRAM is total dedicated usage. A dash means no data. For additional sensors start Libre Hardware Monitor first.')
+    Add-Line (T 'По горизонтали — номер отсчёта. GPU — самый загруженный движок, VRAM — суммарное использование выделенной памяти. Прочерк означает, что данных нет. Для дополнительных датчиков заранее запусти Libre Hardware Monitor.' 'The horizontal axis shows sample numbers. GPU is the busiest engine, VRAM is total dedicated usage. A dash means no data. For additional sensors start Libre Hardware Monitor first.')
 }
 
 function Start-FrameJob($target) {

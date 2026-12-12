@@ -32,15 +32,16 @@ foreach ($lang in 'ru', 'en') {
         Displays = @(@{ Width = 1920; Height = 1080; Hz = 60; MaxHz = 144 })
     }
     Show-Overview
-    Check "Overview cards $lang" ($ui.List.Children.Count -eq 12 -and $ui.List.Children[0].Child.Children[2].Children.Count -eq 4)
+    $actions = $ui.List.Children[0].Child.Children[1].Children[2]
+    Check "Overview cards $lang" ($ui.List.Children.Count -eq 12 -and $actions.Children.Count -eq 2 -and $actions.Children[0].Name -eq 'QuickFix')
     function Update-Summary { }
     function Show-Current { Show-Overview }
     function Invoke-SelectedPlan { $script:planShown = $true }
     $script:planShown = $false
     $state['Steam'] = $true; $state['App_Clipchamp'] = $true
-    $ui.List.Children[0].Child.Children[2].Children[0].RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    $actions.Children[0].RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
     Check "Quick selection replaces installs and removals $lang" ($script:planShown -and $state.GamingTweaks -and $state.CreateRestorePoint -and (Get-SelectionSummary $state $problem).Total -eq 2)
-    $ui.List.Children[0].Child.Children[2].Children[2].RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    Set-QuickSelection @()
     Check "Clear selection $lang" ((Get-SelectionSummary $state $problem).Total -eq 0)
     $script:live = @{Done=$false}; Show-Overview
     Check "Running sample $lang" ($ui.List.Children[3].Child.Children[0].Children[0].Text -match 'минутный|minute')

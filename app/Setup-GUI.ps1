@@ -65,8 +65,8 @@ $styles = @'
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Track" Property="Background" Value="#3982D6"/>
-                <Setter TargetName="Knob" Property="Fill" Value="#FFFFFF"/>
+                <Setter TargetName="Track" Property="Background" Value="#46CDB0"/>
+                <Setter TargetName="Knob" Property="Fill" Value="#0A2827"/>
                 <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
                 <Setter TargetName="Knob" Property="Margin" Value="0,0,3,0"/>
               </Trigger>
@@ -82,17 +82,17 @@ $styles = @'
 
     <Style x:Key="Btn" TargetType="Button">
       <Setter Property="Foreground" Value="#E8EAF0"/>
-      <Setter Property="Background" Value="#20242E"/>
+      <Setter Property="Background" Value="#243044"/>
       <Setter Property="Padding" Value="18,10"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="B" CornerRadius="10" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+            <Border x:Name="B" CornerRadius="8" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Opacity" Value="0.85"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Opacity" Value="0.83"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value="0.4"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -105,12 +105,30 @@ $styles = @'
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ListBoxItem">
-            <Border x:Name="B" CornerRadius="10" Padding="12,7" Margin="0,0,0,2" Background="Transparent">
-              <ContentPresenter/>
-            </Border>
+            <StackPanel Margin="0,0,2,2">
+              <TextBlock x:Name="Heading" Visibility="Collapsed"
+                         Foreground="#8B9EBB" FontSize="11" FontWeight="SemiBold" Margin="13,8,0,8"/>
+              <Border x:Name="B" CornerRadius="8" Background="Transparent">
+                <Grid>
+                  <Border x:Name="Accent" Background="#62E9C9" Width="3" Height="18" CornerRadius="2" HorizontalAlignment="Left" Visibility="Hidden"/>
+                  <ContentPresenter Margin="13,8,10,8"/>
+                </Grid>
+              </Border>
+            </StackPanel>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#1A1E27"/></Trigger>
-              <Trigger Property="IsSelected" Value="True"><Setter TargetName="B" Property="Background" Value="#173D40"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#1C2637"/></Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="B" Property="Background" Value="#163639"/>
+                <Setter TargetName="Accent" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <DataTrigger Binding="{Binding Content.Tag, RelativeSource={RelativeSource Self}}" Value="workspace">
+                <Setter TargetName="Heading" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="Heading" Property="Text" Value="{Binding Tag[0], RelativeSource={RelativeSource AncestorType=ListBox}}"/>
+              </DataTrigger>
+              <DataTrigger Binding="{Binding Content.Tag, RelativeSource={RelativeSource Self}}" Value="settings">
+                <Setter TargetName="Heading" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="Heading" Property="Text" Value="{Binding Tag[1], RelativeSource={RelativeSource AncestorType=ListBox}}"/>
+              </DataTrigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -162,65 +180,128 @@ $styles = @'
         FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
   <Window.Resources>
 $styles
+    <DataTemplate x:Key="Chip">
+      <Viewbox Width="206" Height="140" IsHitTestVisible="False">
+        <Canvas Width="240" Height="164">
+          <Ellipse Width="230" Height="155" Canvas.Left="5" Canvas.Top="5">
+            <Ellipse.Fill>
+              <RadialGradientBrush>
+                <GradientStop Color="#7055DAD4" Offset="0"/>
+                <GradientStop Color="#0055DAD4" Offset="1"/>
+              </RadialGradientBrush>
+            </Ellipse.Fill>
+          </Ellipse>
+          <Path Stroke="#38737D" StrokeThickness="1.2" Data="M 75,84 L 29,60 H 4 M 57,84 H 16 M 83,94 L 27,124 H 0 M 96,107 L 27,145 M 132,117 L 188,148 H 222 M 150,103 L 215,139 M 173,92 L 208,111 H 238 M 162,88 L 211,61 H 239 M 153,73 L 220,36 M 137,66 L 210,25 M 103,98 L 45,67 V 44 L 17,29 M 94,64 L 55,42 V 22"/>
+          <Path Fill="#60DDCF" Data="M 14,84 a 2.5,2.5 0 1,0 5,0 a 2.5,2.5 0 1,0 -5,0 M 53,22 a 2.5,2.5 0 1,0 5,0 a 2.5,2.5 0 1,0 -5,0 M 218,36 a 2.5,2.5 0 1,0 5,0 a 2.5,2.5 0 1,0 -5,0 M 206,111 a 2.5,2.5 0 1,0 5,0 a 2.5,2.5 0 1,0 -5,0 M 25,124 a 2.5,2.5 0 1,0 5,0 a 2.5,2.5 0 1,0 -5,0"/>
+          <Path Fill="#132633" Stroke="#4B95AD" StrokeLineJoin="Round" Data="M 42,95 L 120,53 L 198,95 V 102 L 120,144 L 42,102 Z"/>
+          <Path Fill="#20535F" Stroke="#67BFCC" Data="M 42,95 L 120,53 L 198,95 L 120,137 Z"/>
+          <Path Stroke="#7EEBD3" Opacity=".8" StrokeDashArray="1,3" StrokeThickness="2" Data="M 51,98 L 120,135 L 189,98"/>
+          <Path Fill="#102836" Stroke="#65EED4" StrokeThickness="1.5" Data="M 48,80 L 120,41 L 192,80 V 87 L 120,126 L 48,87 Z"/>
+          <Path Fill="#43D6BF" Stroke="#9FFFE7" Data="M 48,80 L 120,41 L 192,80 L 120,119 Z"/>
+          <Path Fill="#173348" Stroke="#78D2DA" Data="M 57,60 L 120,26 L 183,60 V 75 L 120,109 L 57,75 Z"/>
+          <Path Fill="#1F5461" Data="M 58,62 L 120,95 V 108 L 58,74 Z"/>
+          <Path Stroke="#B8FFED" StrokeThickness="1.5" Data="M 57,60 L 120,26 L 183,60 L 120,94 Z">
+            <Path.Fill>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#48ACA5" Offset="0"/>
+                <GradientStop Color="#224459" Offset=".85"/>
+              </LinearGradientBrush>
+            </Path.Fill>
+          </Path>
+          <Path Stroke="#78CCCA" Data="M 68,60 L 120,32 L 172,60 L 120,88 Z"/>
+          <Path Fill="#A0FFE2" Data="M 1,17 L 10,3 L 29,3 L 24,10 L 14,10 L 9,17 L 13,23 L 8,30 Z" RenderTransform="1,0.54,-1,0.54,120,42"/>
+          <Path Fill="#8DC2FF" Data="M 12,29 L 22,14 L 31,14 L 21,29 Z" RenderTransform="1,0.54,-1,0.54,120,42"/>
+        </Canvas>
+      </Viewbox>
+    </DataTemplate>
   </Window.Resources>
 
-  <Grid Margin="20,16,20,16">
-    <Grid.RowDefinitions>
-      <RowDefinition Height="Auto"/>
-      <RowDefinition Height="*"/>
-      <RowDefinition Height="Auto"/>
-    </Grid.RowDefinitions>
-
-    <Grid Grid.Row="0" Margin="0,0,0,20">
+  <Grid Background="#0C1018">
+    <Grid x:Name="MainPanel">
       <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="232"/>
         <ColumnDefinition Width="*"/>
-        <ColumnDefinition Width="Auto"/>
       </Grid.ColumnDefinitions>
-      <StackPanel Grid.Column="0">
-        <StackPanel Orientation="Horizontal">
-          <TextBlock Text="&#xE9D9;" FontFamily="Segoe MDL2 Assets" Foreground="#55DFBE" FontSize="26" Margin="0,6,10,0"/>
-          <TextBlock x:Name="AppTitle" FontSize="26" FontWeight="SemiBold"/>
-          <TextBlock x:Name="AppVer" FontSize="13" Foreground="#5D6375" Margin="10,0,0,4" VerticalAlignment="Bottom"/>
-        </StackPanel>
-        <TextBlock x:Name="SysLine" Foreground="#A2B0C7" Margin="0,4,0,0" TextWrapping="Wrap"/>
-      </StackPanel>
-      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
-        <Border Background="#1B2230" CornerRadius="9" Padding="12,7" Margin="0,0,12,0">
-          <Grid Width="180">
-            <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Foreground="#A1B2CC"/>
-            <TextBlock x:Name="Placeholder" Foreground="#A1B2CC" Margin="23,0,0,0" IsHitTestVisible="False"/>
-            <TextBox x:Name="Search" Margin="21,0,0,0" Foreground="White" Background="Transparent" BorderThickness="0" CaretBrush="White" MaxLength="80"/>
-          </Grid>
-        </Border>
-        <Button x:Name="BtnUpdate" Style="{StaticResource Btn}" Padding="12,6" Margin="0,0,10,0" Background="#3A2F12" Foreground="#F2C14E" Visibility="Collapsed"/>
-        <Button x:Name="BtnRu" Style="{StaticResource Btn}" Content="RU" Padding="12,6" Margin="0,0,6,0"/>
-        <Button x:Name="BtnEn" Style="{StaticResource Btn}" Content="EN" Padding="12,6"/>
-      </StackPanel>
-    </Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
+        <RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
 
-    <Grid Grid.Row="1">
-      <Grid x:Name="MainPanel">
+      <Border Grid.RowSpan="3" Background="#111722" BorderBrush="#222C3B" BorderThickness="0,0,1,0"/>
+      <StackPanel Orientation="Horizontal" Margin="22,0,0,0" VerticalAlignment="Center">
+        <Viewbox Width="32" Height="32">
+          <Canvas Width="32" Height="32">
+            <Path Fill="#60E5C5" Data="M 1,17 L 10,3 L 29,3 L 24,10 L 14,10 L 9,17 L 13,23 L 8,30 Z"/>
+            <Path Fill="#7BA9FF" Data="M 12,29 L 22,14 L 31,14 L 21,29 Z"/>
+          </Canvas>
+        </Viewbox>
+        <TextBlock x:Name="AppTitle" FontSize="20" FontWeight="SemiBold" Margin="9,0,0,1" VerticalAlignment="Center"/>
+        <TextBlock x:Name="AppVer" FontSize="11" Foreground="#98A9C3" Margin="7,5,0,0" VerticalAlignment="Center"/>
+      </StackPanel>
+      <ListBox x:Name="Nav" Grid.Row="1" Margin="12,0,10,6" Padding="0" Background="Transparent" BorderThickness="0"
+               ItemContainerStyle="{StaticResource Nav}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+
+      <Grid Grid.Column="1" Margin="24,16,24,17">
         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="240"/>
           <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
-        <ListBox x:Name="Nav" Grid.Column="0" Background="Transparent" BorderThickness="0"
-                 ItemContainerStyle="{StaticResource Nav}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
-        <Border Grid.Column="1" Margin="18,0,0,0" CornerRadius="14" Background="#171A22">
-          <Grid>
-            <Grid.RowDefinitions>
-              <RowDefinition Height="Auto"/>
-              <RowDefinition Height="*"/>
-            </Grid.RowDefinitions>
-            <TextBlock x:Name="CatTitle" Grid.Row="0" FontSize="18" FontWeight="SemiBold" Margin="22,18,22,8"/>
-            <ScrollViewer x:Name="Scroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="22,0,14,18">
-              <StackPanel x:Name="List"/>
-            </ScrollViewer>
-          </Grid>
-        </Border>
+        <StackPanel Margin="0,0,12,0">
+          <TextBlock x:Name="CatTitle" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <TextBlock x:Name="SysLine" Foreground="#A1B1C9" FontSize="13" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Height="36">
+          <Button x:Name="BtnUpdate" Style="{StaticResource Btn}" Padding="10,4" Margin="0,0,8,0" Background="#3A2F12" Foreground="#F2C14E" Visibility="Collapsed"/>
+          <Border Background="#161E2C" BorderBrush="#2B374B" BorderThickness="1" CornerRadius="9" Padding="11,0,4,0" Margin="0,0,10,0">
+            <Grid Width="171">
+              <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Foreground="#A1B2CC"/>
+              <TextBlock x:Name="Placeholder" Foreground="#A1B2CC" VerticalAlignment="Center" Margin="23,0,0,0" IsHitTestVisible="False" FontSize="13"/>
+              <TextBox x:Name="Search" Margin="21,0,27,0" VerticalContentAlignment="Center" Foreground="White" Background="Transparent" BorderThickness="0" CaretBrush="White" MaxLength="80"/>
+              <Button x:Name="ClearSearch" Style="{StaticResource Btn}" Background="Transparent" FontFamily="Segoe MDL2 Assets" Content="&#xE711;" FontSize="12" HorizontalAlignment="Right" Padding="7,6" Visibility="Collapsed"/>
+            </Grid>
+          </Border>
+          <Border Background="#161E2C" CornerRadius="9" Padding="3">
+            <StackPanel Orientation="Horizontal">
+              <Button x:Name="BtnRu" Style="{StaticResource Btn}" FontSize="12" Content="RU" Padding="10,5"/>
+              <Button x:Name="BtnEn" Style="{StaticResource Btn}" FontSize="12" Content="EN" Padding="10,5"/>
+            </StackPanel>
+          </Border>
+        </StackPanel>
       </Grid>
+      <ScrollViewer Grid.Row="1" Grid.Column="1" x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="24,0,18,14">
+        <StackPanel x:Name="List"/>
+      </ScrollViewer>
 
-      <Border x:Name="RunPanel" CornerRadius="14" Background="#171A22" Visibility="Collapsed">
+      <Border Grid.Row="2" Grid.ColumnSpan="2" Background="#111722" BorderBrush="#253042" BorderThickness="0,1,0,0"/>
+      <Grid Grid.Row="2" Margin="16,12">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <Button x:Name="BtnPlan" Style="{StaticResource Btn}" Padding="8,9">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock FontFamily="Segoe MDL2 Assets" Foreground="#65E6C7" Text="&#xE9D5;" VerticalAlignment="Center" Margin="0,0,9,0"/>
+            <TextBlock x:Name="Summary" FontWeight="SemiBold" FontSize="13"/>
+          </StackPanel>
+        </Button>
+        <Button x:Name="BtnClear" Grid.Column="1" Margin="6,0,0,0" Style="{StaticResource Btn}" Padding="8,9" FontSize="12"/>
+      </Grid>
+      <Grid x:Name="BottomBar" Grid.Row="2" Grid.Column="1" Margin="24,12">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <WrapPanel VerticalAlignment="Center">
+          <TextBlock x:Name="PresetLabel" FontSize="13" Foreground="#A2B0C7" VerticalAlignment="Center" Margin="0,0,10,0"/>
+          <Button x:Name="BtnMin" Style="{StaticResource Btn}" FontSize="13" Padding="12,9" Margin="0,0,5,0"/>
+          <Button x:Name="BtnDefaults" Style="{StaticResource Btn}" FontSize="13" Padding="12,9" Margin="0,0,5,0"/>
+          <Button x:Name="BtnMax" Style="{StaticResource Btn}" FontSize="13" Padding="12,9" Margin="0,0,5,0"/>
+        </WrapPanel>
+        <Button x:Name="BtnRun" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource Btn}" Background="#64E5C6" Foreground="#092422" FontWeight="SemiBold"/>
+      </Grid>
+    </Grid>
+      <Border x:Name="RunPanel" Margin="24" CornerRadius="14" Background="#171A22" Visibility="Collapsed">
         <Grid Margin="24,20,24,20">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -246,29 +327,18 @@ $styles
           </StackPanel>
         </Grid>
       </Border>
-    </Grid>
-
-    <Grid Grid.Row="2" Margin="0,18,0,0">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="*"/>
-        <ColumnDefinition Width="Auto"/>
-      </Grid.ColumnDefinitions>
-      <TextBlock x:Name="Summary" Grid.Column="0" VerticalAlignment="Center" Foreground="#A2B0C7"/>
-      <StackPanel x:Name="BottomBar" Grid.Column="1" Orientation="Horizontal">
-        <TextBlock x:Name="PresetLabel" Foreground="#A2B0C7" VerticalAlignment="Center" Margin="0,0,10,0"/>
-        <Button x:Name="BtnMin" Style="{StaticResource Btn}" Padding="14,10" Margin="0,0,4,0"/>
-        <Button x:Name="BtnDefaults" Style="{StaticResource Btn}" Padding="14,10" Margin="0,0,4,0"/>
-        <Button x:Name="BtnMax" Style="{StaticResource Btn}" Padding="14,10" Margin="0,0,16,0"/>
-        <Button x:Name="BtnRun" Style="{StaticResource Btn}" Background="#3982D6" Foreground="White" FontWeight="SemiBold"/>
-      </StackPanel>
-    </Grid>
   </Grid>
 </Window>
 "@
 
 $window = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+$area = [Windows.SystemParameters]::WorkArea
+$window.MinWidth = [math]::Min($window.MinWidth,$area.Width)
+$window.MinHeight = [math]::Min($window.MinHeight,$area.Height)
+$window.Width = [math]::Min($window.Width,$area.Width)
+$window.Height = [math]::Min($window.Height,$area.Height)
 $ui = @{}
-foreach ($n in 'Search','Placeholder','AppTitle', 'AppVer', 'SysLine', 'BtnUpdate', 'BtnRu', 'BtnEn', 'MainPanel', 'Nav', 'CatTitle', 'Scroll', 'List',
+foreach ($n in 'AppTitle','ClearSearch','BtnPlan','BtnClear','Search','Placeholder', 'AppVer', 'SysLine', 'BtnUpdate', 'BtnRu', 'BtnEn', 'MainPanel', 'Nav', 'CatTitle', 'Scroll', 'List',
                'RunPanel', 'RunTitle', 'RunStep', 'RunBar', 'RunSub', 'RunScroll', 'RunLog', 'BtnReport', 'BtnBack', 'BtnRestart',
                'Summary', 'BottomBar', 'PresetLabel', 'BtnMin', 'BtnDefaults', 'BtnMax', 'BtnRun') { $ui[$n] = $window.FindName($n) }
 $bc = New-Object System.Windows.Media.BrushConverter
@@ -287,6 +357,8 @@ $styles
   </Window.Resources>
 </Window>
 "@)))
+    $sw.Width = [math]::Min($sw.Width,[Windows.SystemParameters]::WorkArea.Width)
+    $sw.Height = [math]::Min($sw.Height,[Windows.SystemParameters]::WorkArea.Height)
     $sw.Title = $title; $sw.Owner = $window
     $sw.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterOwner
     if ($window.Icon) { $sw.Icon = $window.Icon }
@@ -368,7 +440,9 @@ function New-Badge([string]$text, [string]$bg, [string]$fg) {
 function New-Card {
     $card = New-Object System.Windows.Controls.Border
     $card.CornerRadius = [System.Windows.CornerRadius]::new(12); $card.Padding = Thick 16 12 16 12; $card.Margin = Thick 0 0 0 8
-    $card.Background = Brush '#1B1F28'
+    $card.Background = Brush '#151C29'
+    $card.BorderBrush = Brush '#243044'
+    $card.BorderThickness = Thick 1 1 1 1
     return $card
 }
 function New-TwoColumns {
@@ -379,7 +453,7 @@ function New-TwoColumns {
     return $grid
 }
 function New-GroupHeader([string]$text) {
-    $h = New-Text $text 13 '#3982D6' 'SemiBold'
+    $h = New-Text $text 14 '#C8D6EC' 'SemiBold'
     $h.Margin = Thick 2 10 0 8
     return $h
 }
@@ -419,7 +493,9 @@ $navIcons = @(0xE80F,0xE9D9,0xE7FC,0xE968,0xE74D,0xE81C,0xECAA,0xE7F8,0xE7FC,0xE
 function Update-Summary {
     $avail = @($Options | Where-Object { -not $problem[$_.Name] })
     $on = @($avail | Where-Object { $state[$_.Name] }).Count
-    $ui.Summary.Text = (T 'Включено: {0} из {1}' 'Enabled: {0} of {1}') -f $on, $avail.Count
+    $ui.Summary.Text = (T 'План · {0}' 'Plan · {0}') -f $on
+    $ui.BtnPlan.ToolTip = (T 'Посмотреть план · выбрано {0} из {1}' 'Review plan · {0} of {1} selected') -f $on, $avail.Count
+    $ui.BtnClear.IsEnabled = $on -gt 0
     for ($i = 0; $i -lt $navKeys.Count; $i++) {
         $key = $navKeys[$i]
         $item = $ui.Nav.Items[$i]
@@ -434,7 +510,7 @@ function Update-Summary {
     $ui.BtnRun.IsEnabled = $on -gt 0
 }
 
-function New-OptionCard($o) {
+function New-OptionCard($o, [switch]$Review) {
     $card = New-Card
     $why = $problem[$o.Name]
     $grid = New-TwoColumns
@@ -454,8 +530,11 @@ function New-OptionCard($o) {
 
     $cb = New-Object System.Windows.Controls.CheckBox
     $cb.Style = $window.FindResource('Toggle'); $cb.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+    [Windows.Automation.AutomationProperties]::SetName($cb,(Get-OptTitle $o))
     $cb.IsChecked = [bool]$state[$o.Name]; $cb.Tag = $o.Name
-    $cb.Add_Click({ param($s) $state[$s.Tag] = [bool]$s.IsChecked; Update-Summary })
+    if (-not $Review) {
+        $cb.Add_Click({ param($s) $state[$s.Tag] = [bool]$s.IsChecked; Update-Summary })
+    }
     [System.Windows.Controls.Grid]::SetColumn($cb, 1)
 
     [void]$grid.Children.Add($text); [void]$grid.Children.Add($cb)
@@ -466,7 +545,11 @@ function New-OptionCard($o) {
         $card.Cursor = [System.Windows.Input.Cursors]::Hand
         $card.Add_MouseLeftButtonUp({ param($s)
             $t = $s.Child.Children[1]
-            if (-not $t.IsMouseOver) { $t.IsChecked = -not $t.IsChecked; $state[$t.Tag] = [bool]$t.IsChecked; Update-Summary } })
+            if (-not $t.IsMouseOver) {
+                $t.IsChecked = -not $t.IsChecked
+                $t.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+            }
+        })
     }
     return $card
 }
@@ -508,36 +591,55 @@ function Set-Preset([string]$preset) {
 # ------------------------------------------------------------------
 #  План: что будет сделано
 # ------------------------------------------------------------------
-function Get-PlanText {
-    $lines = New-Object System.Collections.ArrayList
-    if ($state.GameGpuPreference -and -not $problem.GameGpuPreference) { [void]$lines.Add("GPU  ·  $script:OptGameExecutable") }
-    $progOn = @($Options | Where-Object { $_.Kind -eq 'Program' -and $state[$_.Name] })
-    [void]$lines.Add(((T 'ПРОГРАММЫ — будут установлены ({0}):' 'PROGRAMS - will be installed ({0}):') -f $progOn.Count))
-    if ($progOn) { foreach ($p in $progOn) { [void]$lines.Add("   ✔ $(Get-OptTitle $p)") } } else { [void]$lines.Add('   ' + (T '— ничего' '- none')) }
-    [void]$lines.Add('')
-    foreach ($c in $Categories | Where-Object Key -ne 'programs') {
-        $on = @($Options | Where-Object { $_.Cat -eq $c.Key -and $state[$_.Name] -and -not $problem[$_.Name] })
-        if ($on) {
-            [void]$lines.Add((Get-CatTitle $c.Key).ToUpper() + ':')
-            foreach ($o in $on) { [void]$lines.Add("   ✔ $(Get-OptTitle $o)") }
-            [void]$lines.Add('')
+function New-PlanReview {
+    $intro = T 'Сними лишние пункты и нажми «Готово». Изменится только выбор в плане. Настройки Windows применяются отдельно.' 'Uncheck items and click Done to update your selection. Applying Windows changes is a separate step.'
+    $d = New-DialogGrid $intro -WithButtons
+    $checks = @()
+    foreach ($category in $Categories) {
+        $items = @($Options | Where-Object { $_.Cat -eq $category.Key -and $state[$_.Name] -and -not $problem[$_.Name] })
+        if (-not $items.Count) { continue }
+        [void]$d.Panel.Children.Add((New-GroupHeader (Get-CatTitle $category.Key)))
+        foreach ($o in $items) {
+            if ($o.Name -eq 'GameGpuPreference') { [void]$d.Panel.Children.Add((New-Text $script:OptGameExecutable 13 '#9BC1F4')) }
+            $card = New-OptionCard $o -Review
+            $checks += $card.Child.Children[1]
+            [void]$d.Panel.Children.Add($card)
         }
     }
-    $off = @($Options | Where-Object { $_.Kind -eq 'Toggle' -and -not $state[$_.Name] -and -not $problem[$_.Name] })
-    if ($off) {
-        [void]$lines.Add(((T 'НЕ БУДЕТ СДЕЛАНО ({0}):' 'WILL NOT BE DONE ({0}):') -f $off.Count))
-        foreach ($o in $off) { [void]$lines.Add("   — $(Get-OptTitle $o)") }
+    if (-not $checks.Count) {
+        [void]$d.Panel.Children.Add((New-GroupHeader (T 'План пуст. Выбери настройки или готовый набор.' 'Plan is empty. Choose settings or a preset.')))
     }
-    return ($lines -join "`n")
+    $off = @($Options | Where-Object { $_.Kind -eq 'Toggle' -and -not $state[$_.Name] -and -not $problem[$_.Name] })
+    if ($off.Count) {
+        $more = New-Object Windows.Controls.Expander
+        $more.Foreground = Brush '#AABBD4'
+        $more.Header = (T 'Другие доступные настройки · ' 'Other available settings · ') + $off.Count
+        $lines = @($off | ForEach-Object { '– ' + (Get-OptTitle $_) })
+        $more.Content = New-Text ($lines -join [Environment]::NewLine) 13 '#AABBD4'
+        [void]$d.Panel.Children.Add($more)
+    }
+    $buttons = New-Object Windows.Controls.WrapPanel
+    $buttons.HorizontalAlignment = 'Right'
+    $buttons.Margin = Thick 0 14 0 0
+    [Windows.Controls.Grid]::SetRow($buttons,2)
+    $cancel = New-OverviewButton (T 'Отмена' 'Cancel') { }
+    $cancel.IsCancel = $true
+    $done = New-OverviewButton (T 'Готово' 'Done') { param($sourceControl) [Windows.Window]::GetWindow($sourceControl).DialogResult = $true } $true
+    [void]$buttons.Children.Add($cancel)
+    [void]$buttons.Children.Add($done)
+    [void]$d.Grid.Children.Add($buttons)
+    return @{ Grid = $d.Grid; Checks = $checks }
 }
 
 function Show-Plan {
-    $w = New-SubWindow (T 'Что будет сделано' 'What will be done') 620 660
-    $sv = New-ScrollList
-    $sv.Padding = Thick 22 18 22 18
-    $sv.Content = (New-Text (Get-PlanText) 14 '#E8EAF0')
-    $w.Content = $sv
-    [void]$w.ShowDialog()
+    $w = New-SubWindow (T 'План оптимизации' 'Optimization plan') 700 660
+    $review = New-PlanReview
+    $w.Content = $review.Grid
+    if ($w.ShowDialog() -eq $true) {
+        foreach ($check in $review.Checks) { $state[$check.Tag] = $check.IsChecked -and -not $problem[$check.Tag] }
+        Update-Summary
+        Show-Current
+    }
 }
 
 # ------------------------------------------------------------------
@@ -1012,6 +1114,9 @@ function Show-Current {
         $ui.List.Children.Clear()
         $hits = @($Options | Where-Object { ($_.Name,$_.Ru,$_.En,$_.DescRu,$_.DescEn -join ' ').IndexOf($query,[StringComparison]::OrdinalIgnoreCase) -ge 0 })
         $ui.CatTitle.Text = (T 'Найдено настроек · ' 'Matching options · ') + $hits.Count
+        if (-not $hits.Count) {
+            Add-Line (T 'Попробуй другое название или нажми Esc, чтобы вернуться в раздел.' 'Try a different name or press Esc to return to the current page.')
+        }
         foreach ($o in $hits) { [void]$ui.List.Children.Add((New-OptionCard $o)) }
         $ui.Scroll.ScrollToTop()
         return
@@ -1037,7 +1142,10 @@ function Apply-Lang {
     $ui.Placeholder.Text = T 'Поиск  ·  Ctrl+F' 'Search  ·  Ctrl+F'
     $ui.AppVer.Text = $OptVersion
     $ui.SysLine.Text = Get-SystemLine
-    $ui.PresetLabel.Text = T 'Набор:' 'Preset:'
+    $ui.Nav.Tag = if ($global:OptLang -eq 'en') { @('WORKSPACE','SETTINGS') } else { @('ОБЗОР И АНАЛИЗ','НАСТРОЙКИ') }
+    $ui.PresetLabel.Text = T 'Набор' 'Preset'
+    $ui.BtnClear.Content = T 'Снять всё' 'Clear all'
+    $ui.ClearSearch.ToolTip = T 'Очистить поиск (Esc)' 'Clear search (Esc)'
     $ui.BtnMin.Content = T 'Минимум' 'Minimal'
     $ui.BtnDefaults.Content = T 'Рекомендуемые' 'Recommended'
     $ui.BtnMax.Content = T 'Расширенный' 'Extended'
@@ -1048,7 +1156,7 @@ function Apply-Lang {
     $ui.BtnReport.Content = T 'Открыть отчёт' 'Open report'
     $ui.BtnBack.Content = T 'К настройкам' 'Back to settings'
     $ui.BtnRestart.Content = T 'Перезагрузить сейчас' 'Restart now'
-    $active = '#173D40'; $idle = '#20242E'
+    $active = '#173D40'; $idle = '#161E2C'
     $ui.BtnRu.Background = Brush $(if ($global:OptLang -eq 'ru') { $active } else { $idle })
     $ui.BtnEn.Background = Brush $(if ($global:OptLang -eq 'en') { $active } else { $idle })
     Update-Summary
@@ -1065,17 +1173,27 @@ function Set-Lang([string]$l) {
 # Слева: категории и «Инструменты»
 foreach ($k in $navKeys) {
     $sp = New-Object Windows.Controls.Grid
-    $sp.Width = 203
-    if ($k -in 'tools','programs') { $sp.Margin = Thick 0 6 0 0 }
-    $icon = New-Text ([string][char]$navIcons[$ui.Nav.Items.Count]) 15 '#7ADFCC'
+    if ($k -eq 'overview') { $sp.Tag = 'workspace' }
+    if ($k -eq 'programs') { $sp.Tag = 'settings' }
+    $icon = New-Text ([string][char]$navIcons[$ui.Nav.Items.Count]) 16 '#77DCC9'
     $icon.FontFamily = 'Segoe MDL2 Assets'; $icon.VerticalAlignment = 'Center'
-    $label = New-Text '' 13 '#E4EAF6' 'SemiBold'; $label.Margin = Thick 26 0 17 0
+    $label = New-Text '' 13 '#DBE5F5'; $label.Margin = Thick 28 0 15 0
     $badge = New-Text '' 12 '#7ADFCC'; $badge.HorizontalAlignment = 'Right'
     foreach ($child in $icon,$label,$badge) { [void]$sp.Children.Add($child) }
     [void]$ui.Nav.Items.Add($sp)
 }
-$ui.Nav.Add_SelectionChanged({ $ui.Search.Clear(); Show-Current })
+$ui.Nav.Add_SelectionChanged({ if ($ui.Search.Text) { $ui.Search.Clear() } else { Show-Current } })
+$ui.Nav.Add_PreviewMouseLeftButtonDown({ param($sourceControl,$mouseEvent)
+    if ($ui.Search.Text) {
+        $item = [Windows.Controls.ItemsControl]::ContainerFromElement($sourceControl,$mouseEvent.OriginalSource)
+        if ($item -and $item.IsSelected) { $ui.Search.Clear() }
+    }
+})
+$ui.ClearSearch.Add_Click({ $ui.Search.Clear(); [void]$ui.Search.Focus() })
+$ui.BtnPlan.Add_Click({ Show-Plan })
+$ui.BtnClear.Add_Click({ Set-QuickSelection @() })
 $ui.Search.Add_TextChanged({
+    $ui.ClearSearch.Visibility = if ($ui.Search.Text.Length) { 'Visible' } else { 'Collapsed' }
     $ui.Placeholder.Visibility = if ($ui.Search.Text.Length) { 'Collapsed' } else { 'Visible' }
     Show-Current
 })
@@ -1106,7 +1224,7 @@ function Invoke-SelectedPlan {
     if ($state.GameGpuPreference -and -not $problem.GameGpuPreference) { $lines += $script:OptGameExecutable }
     if ($state.CreateRestorePoint) { $lines += T 'Сначала программа попытается создать точку восстановления.' 'Setup will first try to create a restore point.' }
     else { $lines += T 'Создание точки восстановления отключено.' 'Restore point creation is off.' }
-    $lines += T 'Проверь список в разделе «Обзор» → «План».' 'Review the list under Overview → Plan.'
+    $lines += T 'Полный список доступен по кнопке «План» внизу окна.' 'Review all items using Plan at the bottom of the window.'
     $msg = $lines -join [Environment]::NewLine
     if ([System.Windows.MessageBox]::Show($window, $msg, (T 'Оптимизация ПК' 'PC Optimizer'), 'YesNo', 'Question') -ne 'Yes') { return }
 
