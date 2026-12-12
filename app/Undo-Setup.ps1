@@ -22,9 +22,15 @@ $Host.UI.RawUI.WindowTitle = (T 'Оптимизация ПК — откат' 'PC
 $script:OptRunDir = $RunDir
 $script:OptGuiPid = $GuiPid
 $ReportDir = Get-ReportDir -Create
+$script:Abort = $false
 $manualNotes = New-Object System.Collections.ArrayList
 
-Open-Journal
+try { Open-Journal }
+catch {
+    Fail $_.Exception.Message
+    Send-Event 'done' @{ aborted = $true; problems = 1; restart = $false; dir = $ReportDir }
+    return
+}
 $wanted = @($Items -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 # Пункты в обратном порядке: что применялось последним, откатывается первым
 $opts = New-Object System.Collections.ArrayList
@@ -52,9 +58,17 @@ foreach ($name in $opts) {
             foreach ($note in @(Undo-Entry $e | Where-Object { $_ -is [string] })) { [void]$manualNotes.Add($note); Warn $note }
         } catch { Write-Error -Message $_.Exception.Message -ErrorAction SilentlyContinue }
     }
+    if ($Error.Count) {
+        Fail ((T 'Не удалось вернуть все значения. Повтори откат этого пункта. ' 'Some values could not be restored. Retry this item. ') + ((Get-NewErrors) -join ', '))
+        continue
+    }
     Ok (T 'Возвращено как было' 'Restored')
     Remove-JournalOpt $name
-    Save-Journal
+    try { Save-Journal } catch {
+        Fail ((T 'Не удалось сохранить журнал отката. Работа остановлена. ' 'Could not save undo journal. Stopping. ') + $_.Exception.Message)
+        $script:Abort = $true
+        break
+    }
     [void]$undone.Add($name)
 }
 
@@ -65,8 +79,10 @@ if ($undone.Count) {
     Start-Step '' (T 'Завершение' 'Finishing') ($opts.Count) ($opts.Count)
     foreach ($nic in $script:RestartNics.Keys) { Restart-NetAdapter -Name $nic }
     if ($undone -contains 'MeteredConnection') { Restart-Service DusmSvc -Force }
-    $sid = (Get-Process -Id $PID).SessionId
-    Get-Process -Name explorer -ErrorAction Ignore | Where-Object { $_.SessionId -eq $sid } | Stop-Process -Force
+    if (Test-ExplorerRestart $undone) {
+        $sid = (Get-Process -Id $PID).SessionId
+        Get-Process -Name explorer -ErrorAction Ignore | Where-Object { $_.SessionId -eq $sid } | Stop-Process -Force
+    }
 
     # Удалённые приложения: страница со ссылками на Microsoft Store
     if ($script:AppsToReinstall.Count) {
@@ -79,7 +95,7 @@ if ($undone.Count) {
         Open-AsUser $html
         Info ((T 'Список приложений для установки открыт: {0}' 'App list to reinstall opened: {0}') -f $html)
     }
-    Ok (T 'Проводник перезапущен' 'Explorer restarted')
+    Ok (T 'Откат завершён' 'Undo completed')
 
     # Отмечаем в списке применённого, что этих пунктов больше нет
     $applied = Read-JsonFile $OptAppliedFile
@@ -101,7 +117,7 @@ if ($manualNotes.Count) { $lines += ''; $lines += (T 'Сделай вручну�
 $lines += ''; $lines += (T 'Драйверы и программы не откатываются — их удаляют как обычно (Параметры -> Приложения).' 'Drivers and programs are not undone; remove them as usual (Settings -> Apps).')
 Set-Content -Path $report -Value $lines -Encoding UTF8
 
-Send-Event 'done' @{ aborted = $false; problems = $script:Problems.Count; manual = @($manualNotes); report = $report; dir = $ReportDir; restart = [bool]$undone.Count }
+Send-Event 'done' @{ aborted = $script:Abort; problems = $script:Problems.Count; manual = @($manualNotes); report = $report; dir = $ReportDir; restart = [bool]$undone.Count }
 
 if (-not $script:OptRunDir) {
     Write-Host "`n$(T 'Готово. Чтобы всё вернулось полностью, перезагрузи компьютер.' 'Done. Restart the PC for everything to take effect.')" -ForegroundColor Green

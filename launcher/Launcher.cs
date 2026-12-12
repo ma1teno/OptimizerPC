@@ -70,9 +70,9 @@ static class Launcher
                 string err = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"OptimizerPC\error.txt");
                 MessageBox.Show(
                     ru ? "Приложение не запустилось (код " + p.ExitCode + ").\n\nПодробности: " + err +
-                         "\n\nЕсли антивирус заблокировал PowerShell — добавь OptimizerPC.exe в исключения."
+                         "\n\nПроверь журнал ошибок и источник файла. Оставь защиту Windows включённой."
                        : "The app failed to start (code " + p.ExitCode + ").\n\nDetails: " + err +
-                         "\n\nIf an antivirus blocked PowerShell, add OptimizerPC.exe to its exclusions.",
+                         "\n\nCheck the error log and verify the download source. Keep Windows security enabled.",
                     "OptimizerPC", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }

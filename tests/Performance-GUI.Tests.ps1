@@ -6,6 +6,7 @@ $global:OptLang = 'en'
 . (Join-Path $App 'Common.ps1')
 . (Join-Path $App 'Options.ps1')
 . (Join-Path $App 'Performance-GUI.ps1')
+. (Join-Path $App 'Overview.ps1')
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $root = [IO.Path]::GetFullPath($App)
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $App 'Setup-GUI.ps1'), [ref]$null, [ref]$null)
@@ -23,6 +24,29 @@ $script:applied = @{}; $state = @{}; $problem = @{}
 foreach ($o in $Options) { $state[$o.Name] = $false }
 foreach ($lang in 'ru', 'en') {
     $global:OptLang = $lang
+    $script:overview = [pscustomobject]@{
+        GameOff = $true; MaxCpu = 80; Commit = 72; Available = 6; FreeGB = 54; Startup = 3
+        Time = '10:00'; Recorders = @('Discord')
+        Displays = @(@{ Width = 1920; Height = 1080; Hz = 60; MaxHz = 144 })
+    }
+    Show-Overview
+    Check "Overview cards $lang" ($ui.List.Children.Count -eq 11 -and $ui.List.Children[0].Child.Children[2].Children.Count -eq 4)
+    function Update-Summary { }
+    function Show-Current { Show-Overview }
+    function Show-Plan { $script:planShown = $true }
+    $script:planShown = $false
+    $state['Steam'] = $true; $state['App_Clipchamp'] = $true
+    $ui.List.Children[0].Child.Children[2].Children[0].RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    Check "Quick selection replaces installs and removals $lang" ($script:planShown -and $state.GamingTweaks -and $state.CreateRestorePoint -and (Get-SelectionSummary $state $problem).Total -eq 2)
+    $ui.List.Children[0].Child.Children[2].Children[2].RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    Check "Clear selection $lang" ((Get-SelectionSummary $state $problem).Total -eq 0)
+    $script:measuring = $true; Show-Overview
+    Check "Running sample $lang" ($ui.List.Children[2].Child.Children[0].Children[0].Text -match 'минутный|minute')
+    $script:measuring = $false
+    $script:loadResult = @{ Time = '10:01'; Cpu = 68; PeakCpu = 93; MaxCommit = 91; MinRam = 0.6 }
+    Show-Overview
+    Check "Load results $lang" ($ui.List.Children[2].Child.Children[0].Children[0].Text -match '68%.*93%')
+    $script:loadResult = $null
     Show-Category 'games'
     Check "${lang}: gaming category renders all options plus GPU selector" ($ui.List.Children.Count -eq @($Options | Where-Object Cat -eq 'games').Count + 1)
     $gpuCard = $ui.List.Children[0]

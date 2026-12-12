@@ -37,15 +37,17 @@ function Add-Opt {
     })
 }
 
+. (Join-Path $PSScriptRoot 'Tuning.ps1')
+
 $AdvKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 
 # ==================================================================
 #  ДРАЙВЕРЫ
 # ==================================================================
-Add-Opt InstallGpuDriver drivers $true 'Драйвер видеокарты' 'Graphics driver' `
+Add-Opt InstallGpuDriver drivers $false 'Драйвер видеокарты' 'Graphics driver' `
     'NVIDIA: последний драйвер с официального сайта, только сам драйвер без лишнего. AMD: откроется страница загрузки. Intel: через Центр обновления.' `
     'NVIDIA: latest driver from the official site, driver only, no extras. AMD: opens the download page. Intel: via Windows Update.' `
-    -Requires gpu -Min -Order 60 -Apply {
+    -Requires gpu -Order 60 -Apply {
     if ($hw.Vendors -contains 'nvidia') {
         $ok = Install-NvidiaDriver
         while (-not $ok -and (Ask-Retry (T 'драйвер NVIDIA' 'NVIDIA driver'))) { $ok = Install-NvidiaDriver }
@@ -59,9 +61,9 @@ Add-Opt InstallGpuDriver drivers $true 'Драйвер видеокарты' 'Gr
     }
 }
 
-Add-Opt InstallWUDrivers drivers $true 'Остальные драйверы из Центра обновления' 'Other drivers from Windows Update' `
+Add-Opt InstallWUDrivers drivers $false 'Остальные драйверы из Центра обновления' 'Other drivers from Windows Update' `
     'Чипсет, сеть, звук, Wi-Fi, Bluetooth — всё, чего не хватает в системе.' `
-    'Chipset, network, audio, Wi-Fi, Bluetooth: anything the system is missing.' -Min -Order 61 -Apply {
+    'Chipset, network, audio, Wi-Fi, Bluetooth: anything the system is missing.' -Order 61 -Apply {
     if (-not (Install-WUDrivers)) { Add-Manual (T 'Драйверы из Центра обновления' 'Drivers from Windows Update') }
 }
 
@@ -77,9 +79,9 @@ Add-Opt BlockDriverUpdates drivers $false 'Запретить драйверы �
 # ==================================================================
 #  ИГРЫ И ПРОИЗВОДИТЕЛЬНОСТЬ
 # ==================================================================
-Add-Opt AutomaticPagefile games $true 'Файл подкачки под управлением Windows' 'System-managed page file' `
-    'Предотвращает исчерпание виртуальной памяти и связанные вылеты. Windows сама выбирает размер; это не замена ОЗУ и не обещание большего FPS. Нужны свободное место и перезагрузка. Ручная конфигурация сохраняется для отката.' `
-    'Helps prevent commit-limit crashes. Windows chooses the size; this does not replace RAM or guarantee more FPS. Needs free disk space and a restart. Manual settings are saved for undo.' -Min -Apply {
+Add-Opt AutomaticPagefile games $false 'Файл подкачки под управлением Windows' 'System-managed page file' `
+    'Снижает риск исчерпания виртуальной памяти и связанные вылеты. Windows сама выбирает размер; это не замена ОЗУ и не обещание большего FPS. Нужны свободное место и перезагрузка. Ручная конфигурация сохраняется для отката.' `
+    'Helps prevent commit-limit crashes. Windows chooses the size; this does not replace RAM or guarantee more FPS. Needs free disk space and a restart. Manual settings are saved for undo.' -Optional -Apply {
     $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
     if (-not $cs.AutomaticManagedPagefile) {
         # При откате сначала возвращаем флаг CIM, затем точную строку ручной конфигурации.
@@ -96,6 +98,7 @@ Add-Opt FixPowerSaver games $true 'Убрать ограничение схем�
     'Switches Power saver to Balanced only. Other plans, including OEM laptop plans, are kept. Does not pin the CPU at 100% or disable battery saver.' -Min -Order 9 -Apply {
     $old = Get-ActiveScheme
     if (-not $old) { throw (T 'Не удалось прочитать схему питания' 'Could not read the active power plan') }
+    if ($S.UltimatePowerPlan) { Info (T 'Выбрана другая схема питания' 'Another plan was selected'); return }
     if ($old -eq 'a1841308-3541-4fab-bc81-f71556f20b4a') {
         Add-UndoEntry @{ Type = 'scheme'; Key = 'scheme'; Old = $old; Created = '' }
         powercfg /setactive '381b4222-f694-41f0-9685-ff5bb260df2e' | Out-Null
@@ -131,7 +134,7 @@ Add-Opt ReduceDesktopEffects games $false 'Меньше анимаций и пр
     (Get-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency') -eq 0
 }
 
-Add-Opt GamingTweaks games $true 'Игровые настройки Windows' 'Windows gaming settings' `
+Add-Opt GamingTweaks games $true 'Включить игровой режим Windows' 'Enable Windows Game Mode' `
     'Включает игровой режим Windows. Остальные настройки выбираются отдельно ниже.' `
     'Enables Windows Game Mode. Other settings can be selected separately below.' -Min -Apply {
     Set-Reg 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' 1
@@ -159,9 +162,9 @@ Add-Opt WindowedOptimizations games $true 'Оптимизация оконных
     Ok (T 'Оптимизация оконных игр включена' 'Windowed game optimizations enabled')
 } -Test { [string](Get-RegValue 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences' 'DirectXUserGlobalSettings') -match '(^|;)\s*SwapEffectUpgradeEnable=1(;|$)' }
 
-Add-Opt DisableGameRecording games $true 'Отключить фоновую запись игр' 'Disable background game recording' `
+Add-Opt DisableGameRecording games $false 'Отключить фоновую запись игр' 'Disable background game recording' `
     'Освобождает ресурсы, если Windows записывала игру. Запись через Xbox Game Bar станет недоступна; Steam, OBS и запись в драйвере настраиваются отдельно.' `
-    'Frees resources if Windows was recording gameplay. Xbox Game Bar capture becomes unavailable; Steam, OBS and driver capture are configured separately.' -Min -Apply {
+    'Frees resources if Windows was recording gameplay. Xbox Game Bar capture becomes unavailable; Steam, OBS and driver capture are configured separately.' -Optional -Max -Apply {
     Set-Reg 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled' 0
     Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'AppCaptureEnabled' 0
     Ok (T 'Фоновая запись игр выключена' 'Background game recording off')
@@ -229,8 +232,8 @@ Add-Opt AtlasTweaks games $false 'Твики из Atlas OS (эксперимен
     (Get-RegValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile' 'SystemResponsiveness') -eq 10
 }
 
-Add-Opt DisableBackgroundApps games $true 'Запретить фоновые приложения' 'Block background apps' `
-    'Приложения из Microsoft Store не работают в фоне.' 'Microsoft Store apps do not run in the background.' -Apply {
+Add-Opt DisableBackgroundApps games $false 'Запретить фоновые приложения' 'Block background apps' `
+    'Может ограничить фоновые задачи и уведомления приложений Store. На обычные программы рабочего стола не распространяется.' 'Microsoft Store apps do not run in the background.' -Apply {
     Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled' 1
     Ok (T 'Приложениям из Store запрещено работать в фоне' 'Store apps can no longer run in the background')
 } -Test { (Get-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled') -eq 1 }
@@ -240,6 +243,7 @@ Add-Opt UltimatePowerPlan games $false 'Схема «Максимальная п
     'Прирост обычно нулевой, процессор греется сильнее. Не для ноутбуков от батареи.' `
     'Usually no FPS gain, CPU runs hotter. Not for laptops on battery.' -Optional -Laptop $false -Order 10 -Apply {
     $old = Get-ActiveScheme
+    if (-not $old) { throw (T 'Не удалось прочитать схему питания' 'Could not read the active power plan') }
     $guid = $null; $created = ''
     $existing = powercfg /list | Select-String 'e9a42b02-d5df-448d-aa00-03f14749eb61|Ultimate|Максимальная производительность'
     if ($existing -and ($existing[0].ToString() -match '([0-9a-fA-F-]{36})')) { $guid = $Matches[1] }
@@ -346,9 +350,9 @@ Add-Opt DefenderGameExclusions games $false 'Исключения Defender дл�
 # ==================================================================
 #  СЕТЬ И ЗВУК
 # ==================================================================
-Add-Opt NicPowerSaving network $true 'Сетевая карта без энергосбережения' 'Network adapter without power saving' `
-    'Выключает EEE и Green Ethernet — стабильнее пинг.' 'Turns off EEE and Green Ethernet for a steadier ping.' `
-    -Requires ethernet -Min -Order 81 -Apply {
+Add-Opt NicPowerSaving network $false 'Сетевая карта без энергосбережения' 'Network adapter without power saving' `
+    'Для проверки проблем с Ethernet. Перезапускает адаптер и может временно прервать связь. Изменение пинга зависит от сети.' 'For Ethernet troubleshooting. Restarts the adapter and briefly interrupts connectivity. Latency impact varies.' `
+    -Requires ethernet -Order 81 -Apply {
     # В самом конце: карта перезапускается, а загрузки уже закончились
     $keys = '*EEE', 'EEE', 'AdvancedEEE', 'EnableGreenEthernet', 'GigaLite', 'PowerSavingMode', 'EnablePME', '*SelectiveSuspend'
     foreach ($a in Get-WiredAdapters) {
@@ -378,13 +382,13 @@ Add-Opt NicNoInterruptModeration network $false 'Без Interrupt Moderation' 'N
 }
 
 Add-Opt DisableDeliveryOpt network $true 'Не раздавать обновления другим ПК' 'Do not share updates with other PCs' `
-    'Windows не использует твой интернет для раздачи обновлений.' 'Windows does not use your connection to upload updates to others.' -Min -Apply {
+    'Windows не использует твой интернет для раздачи обновлений.' 'Windows does not use your connection to upload updates to others.' -Requires winpolicy -Apply {
     Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode' 0
     Ok (T 'Обновления больше не раздаются другим ПК' 'Updates are no longer shared with other PCs')
 } -Test { (Get-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode') -eq 0 }
 
 Add-Opt NoAudioDucking network $true 'Не приглушать звук при звонках' 'No volume ducking during calls' `
-    'Звук игры не становится тише, когда говоришь в Discord.' 'Game audio is not lowered while you talk in Discord.' -Min -Apply {
+    'Звук игры не становится тише, когда говоришь в Discord.' 'Game audio is not lowered while you talk in Discord.' -Apply {
     Set-Reg 'HKCU:\Software\Microsoft\Multimedia\Audio' 'UserDuckingPreference' 3
     Ok (T 'Звук не приглушается во время звонков' 'Volume is no longer lowered during calls')
 } -Test { (Get-RegValue 'HKCU:\Software\Microsoft\Multimedia\Audio' 'UserDuckingPreference') -eq 3 }
@@ -437,7 +441,7 @@ Add-Opt MeteredConnection network $false 'Лимитное подключени�
 # ==================================================================
 #  ПРИВАТНОСТЬ И ВИД
 # ==================================================================
-Add-Opt PrivacyTweaks privacy $true 'Приватность и реклама' 'Privacy and ads' `
+Add-Opt PrivacyTweaks privacy $false 'Приватность и реклама' 'Privacy and ads' `
     'Телеметрия, реклама, рекомендации, Bing в Пуске, Recall, журнал действий, недавние файлы.' `
     'Telemetry, ads, suggestions, Bing in Start, Recall, activity history, recent files.' -Apply {
     Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry' 0
@@ -486,36 +490,38 @@ Add-Opt PrivacyTweaks privacy $true 'Приватность и реклама' '
     "$((Get-Service DiagTrack -ErrorAction Ignore).StartType)" -eq 'Disabled'
 }
 
-Add-Opt DisableEdgeBackground privacy $true 'Edge не висит в фоне' 'Edge does not run in background' `
-    'Edge не остаётся в памяти после закрытия.' 'Edge does not stay in memory after closing.' -Apply {
+Add-Opt DisableEdgeBackground privacy $true 'Отключить фоновый режим и ускорение запуска Edge' 'Disable Edge background mode and startup boost' `
+    'Политики для всего ПК. Запуск Edge может стать медленнее. Другие приложения могут продолжать использовать WebView2.' 'PC-wide policies. Edge may start more slowly. Other apps can still use WebView2.' -Apply {
     Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'StartupBoostEnabled' 0
     Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'BackgroundModeEnabled' 0
-    Ok (T 'Edge больше не работает в фоне' 'Edge no longer runs in the background')
-} -Test { (Get-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'BackgroundModeEnabled') -eq 0 }
+    Ok (T 'Политики фонового режима и запуска Edge заданы' 'Edge background and startup policies configured')
+} -Test {
+    (Get-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'BackgroundModeEnabled') -eq 0 -and
+    (Get-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'StartupBoostEnabled') -eq 0
+}
 
-Add-Opt DarkTheme privacy $true 'Тёмная тема' 'Dark theme' 'Тёмная тема Windows и приложений.' 'Dark mode for Windows and apps.' -Apply {
+Add-Opt DarkTheme privacy $false 'Тёмная тема' 'Dark theme' 'Тёмная тема Windows и приложений.' 'Dark mode for Windows and apps.' -Apply {
     Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'AppsUseLightTheme' 0
     Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'SystemUsesLightTheme' 0
     Ok (T 'Включена' 'Enabled')
 } -Test { (Get-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'AppsUseLightTheme') -eq 0 }
 
-Add-Opt ClassicContextMenu privacy $true 'Классическое контекстное меню' 'Classic context menu' `
+Add-Opt ClassicContextMenu privacy $false 'Классическое контекстное меню' 'Classic context menu' `
     'Без пункта «Показать дополнительные параметры».' 'No more "Show more options".' -Apply {
     Set-Reg 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32' '' '' 'String'
     Ok (T 'Включено' 'Enabled')
 } -Test { Test-RegKey 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32' }
 
-Add-Opt CleanTaskbar privacy $true 'Чистая панель задач' 'Clean taskbar' `
-    'Без виджетов и «Представления задач», поиск значком, пункт «Завершить задачу».' `
-    'No widgets or Task View, search as icon, adds "End task".' -Apply {
-    Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' 'AllowNewsAndInterests' 0
+Add-Opt CleanTaskbar privacy $false 'Чистая панель задач' 'Clean taskbar' `
+    'Без «Представления задач», поиск значком, пункт «Завершить задачу».' `
+    'Hide Task View, search as icon, adds "End task".' -Apply {
     Set-Reg $AdvKey 'ShowTaskViewButton' 0
     Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'SearchboxTaskbarMode' 1
     Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings' 'TaskbarEndTask' 1
-    Ok (T 'Без виджетов и «Представления задач», поиск значком, «Завершить задачу»' 'No widgets or Task View, search icon, "End task" added')
+    Ok (T 'Без «Представления задач», поиск значком, «Завершить задачу»' 'Hide Task View, search icon, "End task" added')
 } -Test { (Get-RegValue $AdvKey 'ShowTaskViewButton') -eq 0 }
 
-Add-Opt ExplorerTweaks privacy $true 'Удобный проводник' 'Better File Explorer' `
+Add-Opt ExplorerTweaks privacy $false 'Удобный проводник' 'Better File Explorer' `
     'Видны расширения файлов, открывается «Этот компьютер», ярлыки без «- Ярлык».' `
     'File extensions shown, opens to This PC, no "- Shortcut" suffix.' -Apply {
     Set-Reg $AdvKey 'HideFileExt' 0
@@ -525,7 +531,7 @@ Add-Opt ExplorerTweaks privacy $true 'Удобный проводник' 'Better
     Ok (T 'Расширения видны, открывается «Этот компьютер», длинные пути' 'Extensions shown, opens to This PC, long paths')
 } -Test { (Get-RegValue $AdvKey 'HideFileExt') -eq 0 }
 
-Add-Opt ClipboardHistory privacy $true 'Журнал буфера обмена (Win+V)' 'Clipboard history (Win+V)' `
+Add-Opt ClipboardHistory privacy $false 'Журнал буфера обмена (Win+V)' 'Clipboard history (Win+V)' `
     'Несколько последних скопированных фрагментов.' 'Keeps your last copied items.' -Apply {
     Set-Reg 'HKCU:\Software\Microsoft\Clipboard' 'EnableClipboardHistory' 1
     Ok (T 'Включён (Win + V)' 'Enabled (Win + V)')
@@ -535,7 +541,7 @@ Add-Opt ClipboardHistory privacy $true 'Журнал буфера обмена (
 #  СИСТЕМА И ДИСКИ
 # ==================================================================
 Add-Opt CreateRestorePoint system $true 'Точка восстановления' 'Restore point' `
-    'Создаётся перед изменениями — можно вернуть Windows целиком.' 'Created before any change, so Windows can be rolled back as a whole.' `
+    'Включает защиту системного диска и запрашивает точку восстановления до изменений. Сохрани важные файлы отдельно.' 'Enables System Protection and requests a restore point before changes. Back up important files separately.' `
     -Min -Order 0 -TestNeedsAdmin -Apply {
     $script:CurOpt = $null   # сама точка восстановления в журнал отката не пишется
     Enable-ComputerRestore -Drive "$env:SystemDrive\"
@@ -543,9 +549,13 @@ Add-Opt CreateRestorePoint system $true 'Точка восстановления
     $srKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
     $srOld = Get-RegValue $srKey 'SystemRestorePointCreationFrequency'
     $lastSeq = [int](Get-ComputerRestorePoint | Measure-Object SequenceNumber -Maximum).Maximum
-    Set-Reg $srKey 'SystemRestorePointCreationFrequency' 0
-    Checkpoint-Computer -Description 'OptimizerPC' -RestorePointType MODIFY_SETTINGS
-    if ($null -eq $srOld) { Remove-RegValue $srKey 'SystemRestorePointCreationFrequency' } else { Set-Reg $srKey 'SystemRestorePointCreationFrequency' $srOld }
+    $script:RestoreConfirmed = $false
+    try {
+        Set-Reg $srKey 'SystemRestorePointCreationFrequency' 0
+        Checkpoint-Computer -Description 'OptimizerPC' -RestorePointType MODIFY_SETTINGS
+    } finally {
+        if ($null -eq $srOld) { Remove-RegValue $srKey 'SystemRestorePointCreationFrequency' } else { Set-Reg $srKey 'SystemRestorePointCreationFrequency' $srOld }
+    }
     # Проверяем именно новую точку: старая «OptimizerPC» от прошлого запуска не считается
     if (Get-ComputerRestorePoint | Where-Object { $_.SequenceNumber -gt $lastSeq -and $_.Description -eq 'OptimizerPC' }) {
         $Error.Clear()
@@ -554,18 +564,18 @@ Add-Opt CreateRestorePoint system $true 'Точка восстановления
         Fail (T 'Не удалось создать точку восстановления' 'Could not create a restore point')
         if (-not (Ask (T 'Точка восстановления не создалась. Продолжить без неё? Откат по отдельным пунктам всё равно будет работать.' 'The restore point was not created. Continue without it? Undoing individual items will still work.'))) {
             $script:Abort = $true
-        }
+        } else { $script:RestoreConfirmed = $true }
     }
 } -Test { [bool](Get-ComputerRestorePoint -ErrorAction Ignore | Where-Object Description -eq 'OptimizerPC') }
 
-Add-Opt DisableFastStartup system $true 'Выключить «Быстрый запуск»' 'Turn off Fast Startup' `
+Add-Opt DisableFastStartup system $false 'Выключить «Быстрый запуск»' 'Turn off Fast Startup' `
     'Компьютер полноценно выключается — меньше проблем с драйверами и обновлениями.' `
     'The PC fully shuts down: fewer driver and update issues.' -Apply {
     Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' 'HiberbootEnabled' 0
     Ok (T 'Выключен' 'Turned off')
 } -Test { (Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' 'HiberbootEnabled') -eq 0 }
 
-Add-Opt DisableHibernation system $true 'Выключить гибернацию' 'Turn off hibernation' `
+Add-Opt DisableHibernation system $false 'Выключить гибернацию' 'Turn off hibernation' `
     'Освобождает несколько ГБ на диске C:. На ноутбуке по умолчанию не трогается.' `
     'Frees several GB on drive C:. Left alone on laptops by default.' -Laptop $false -Apply {
     $was = Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled'
@@ -574,7 +584,7 @@ Add-Opt DisableHibernation system $true 'Выключить гибернацию
     Ok (T 'Выключена, hiberfil.sys удалён' 'Off, hiberfil.sys removed')
 } -Test { (Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled') -eq 0 -or -not (Test-Path "$env:SystemDrive\hiberfil.sys") }
 
-Add-Opt StorageSense system $true 'Автоочистка временных файлов' 'Automatic temp cleanup' `
+Add-Opt StorageSense system $false 'Автоочистка временных файлов' 'Automatic temp cleanup' `
     'Раз в месяц: временные файлы и корзина старше 30 дней. «Загрузки» не трогаются.' `
     'Monthly: temp files and Recycle Bin items older than 30 days. Downloads are kept.' -Apply {
     $sp = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy'
@@ -587,7 +597,7 @@ Add-Opt StorageSense system $true 'Автоочистка временных ф�
     Ok (T 'Временные файлы и корзина чистятся раз в месяц' 'Temp files and Recycle Bin cleaned monthly')
 } -Test { (Get-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy' '01') -eq 1 }
 
-Add-Opt MaintenanceSchedule system $true 'Обслуживание Windows в 23:00' 'Maintenance at 23:00' `
+Add-Opt MaintenanceSchedule system $false 'Обслуживание Windows в 23:00' 'Maintenance at 23:00' `
     'И без пробуждения компьютера ночью.' 'And never wakes the PC at night.' -Apply {
     $mp = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance'
     Set-Reg $mp 'WakeUp' 0
@@ -595,7 +605,7 @@ Add-Opt MaintenanceSchedule system $true 'Обслуживание Windows в 23
     Ok (T 'В 23:00, без пробуждения компьютера' 'At 23:00, without waking the PC')
 } -Test { (Get-RegValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance' 'WakeUp') -eq 0 }
 
-Add-Opt MaintenanceShortcut system $true 'Ярлык «Запустить обслуживание»' '"Run maintenance" shortcut' `
+Add-Opt MaintenanceShortcut system $false 'Ярлык «Запустить обслуживание»' '"Run maintenance" shortcut' `
     'В меню Пуск: запустить обслуживание, пока не играешь.' 'In Start: run maintenance while you are not playing.' -Order 70 -Apply {
     $lnk = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\$(T 'Запустить обслуживание' 'Run maintenance').lnk"
     if (-not (Test-Path -LiteralPath $lnk)) { Add-UndoEntry @{ Type = 'file'; Key = "file|$lnk"; Path = $lnk } }
@@ -611,7 +621,7 @@ Add-Opt MaintenanceShortcut system $true 'Ярлык «Запустить обс
     (Test-Path -LiteralPath "$d\Запустить обслуживание.lnk") -or (Test-Path -LiteralPath "$d\Run maintenance.lnk")
 }
 
-Add-Opt DiskHealthWatch system $true 'Еженедельная проверка дисков' 'Weekly disk health check' `
+Add-Opt DiskHealthWatch system $false 'Еженедельная проверка дисков' 'Weekly disk health check' `
     'Предупредит, если диск начинает сыпаться.' 'Warns you if a drive starts failing.' -Order 70 -TestNeedsAdmin -Apply {
     $dir = Join-Path $OptData 'DiskWatch'
     if (-not (Test-Path -LiteralPath $dir)) { Add-UndoEntry @{ Type = 'file'; Key = "file|$dir"; Path = $dir } }
@@ -646,13 +656,13 @@ if (`$problems) {
     else { Fail (T 'Не удалось создать задачу' 'Could not create the task') }
 } -Test { [bool](Get-ScheduledTask -TaskName 'OptimizerPC Disk Check' -ErrorAction Ignore) }
 
-Add-Opt DisableAppArchiving system $true 'Не архивировать приложения' 'No app archiving' `
+Add-Opt DisableAppArchiving system $false 'Не архивировать приложения' 'No app archiving' `
     'Windows не удаляет «редко используемые» приложения сама.' 'Windows does not remove "rarely used" apps by itself.' -Apply {
     Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Appx' 'AllowAutomaticAppArchiving' 0
     Ok (T 'Выключена' 'Off')
 } -Test { (Get-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Appx' 'AllowAutomaticAppArchiving') -eq 0 }
 
-Add-Opt DisableRemoteAssist system $true 'Выключить удалённый помощник' 'Turn off Remote Assistance' `
+Add-Opt DisableRemoteAssist system $false 'Выключить удалённый помощник' 'Turn off Remote Assistance' `
     'Меньше способов подключиться к компьютеру извне.' 'Fewer ways to connect to this PC from outside.' -Apply {
     Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Remote Assistance' 'fAllowToGetHelp' 0
     Ok (T 'Выключен' 'Off')
@@ -696,8 +706,8 @@ Add-Opt DisableDeviceEncryption system $false 'Расшифровать диск
     } else { Ok (T 'Диск не зашифрован, автошифрование запрещено' 'Drive not encrypted, auto-encryption blocked') }
 } -Test { (Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\BitLocker' 'PreventDeviceEncryption') -eq 1 }
 
-Add-Opt GuidesToDesktop system $true 'Гайд на рабочий стол' 'Guide on the desktop' `
-    'Что настроить вручную: BIOS, монитор, панель видеокарты, игры.' 'What to set up by hand: BIOS, monitor, GPU panel, games.' -Min -Order 100 -Apply {
+Add-Opt GuidesToDesktop system $false 'Гайд на рабочий стол' 'Guide on the desktop' `
+    'Что настроить вручную: BIOS, монитор, панель видеокарты, игры.' 'What to set up by hand: BIOS, monitor, GPU panel, games.' -Order 100 -Apply {
     $src = Join-Path $OptAppDir 'Guide.html'
     if (Test-Path -LiteralPath $src) {
         $dst = Join-Path (Get-UserDesktop) (T 'Гайд по настройке ПК.html' 'PC tuning guide.html')
@@ -817,6 +827,7 @@ function Get-CatTitle($key) { $c = $Categories | Where-Object Key -eq $key; if (
 # Значение по умолчанию с учётом железа
 function Get-OptDefault($o, $hw) {
     if ($o.Requires -and (Get-RequirementProblem $o.Requires $hw)) { return $false }
+    if ($o.Kind -eq 'Remove') { return $false }
     if ($hw.IsLaptop -and $null -ne $o.Laptop) { return [bool]$o.Laptop }
     return [bool]$o.Default
 }
@@ -825,6 +836,7 @@ function Get-OptDefault($o, $hw) {
 function Get-OptPreset($o, [string]$preset, $hw) {
     if ($o.Kind -eq 'Program') { return $null }
     if ($o.Requires -and (Get-RequirementProblem $o.Requires $hw)) { return $false }
+    if ($o.Kind -eq 'Remove') { return $false }
     $laptopOff = ($hw.IsLaptop -and $o.Laptop -eq $false)
     switch ($preset) {
         'min' { return ($o.Min -and -not $laptopOff) }

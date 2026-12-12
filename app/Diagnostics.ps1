@@ -45,6 +45,35 @@ public static class OptDisplay {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern bool EnumDisplaySettings(string deviceName, int modeNum, ref DEVMODE devMode);
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct PerfInfo {
+        public uint Size;
+        public UIntPtr CommitTotal, CommitLimit, CommitPeak, PhysicalTotal, PhysicalAvailable;
+        public UIntPtr SystemCache, KernelTotal, KernelPaged, KernelNonpaged, PageSize;
+        public uint HandleCount, ProcessCount, ThreadCount;
+    }
+    [DllImport("psapi.dll")]
+    static extern bool GetPerformanceInfo(out PerfInfo info, uint size);
+    [DllImport("kernel32.dll")]
+    static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+    public class Sample {
+        public double AvailableMBytes, CommittedBytes, CommitLimit;
+        public long Idle, Total;
+    }
+    public static Sample ReadLoad() {
+        PerfInfo p;
+        if (!GetPerformanceInfo(out p, (uint)Marshal.SizeOf(typeof(PerfInfo)))) return null;
+        long idle, kernel, user;
+        if (!GetSystemTimes(out idle, out kernel, out user)) return null;
+        double page = p.PageSize.ToUInt64();
+        return new Sample {
+            AvailableMBytes = p.PhysicalAvailable.ToUInt64() * page / 1048576,
+            CommittedBytes = p.CommitTotal.ToUInt64() * page,
+            CommitLimit = p.CommitLimit.ToUInt64() * page,
+            Idle = idle, Total = kernel + user
+        };
+    }
+
     public class Info { public string Adapter; public string Monitor; public int Width; public int Height; public int Hz; public int MaxHz; }
 
     // Для каждого подключённого экрана: текущая частота и максимальная при том же разрешении
@@ -120,11 +149,11 @@ function Get-Diagnostics($hw) {
         $ddr = switch ($type) { 26 { 'DDR4' } 34 { 'DDR5' } 24 { 'DDR3' } default { '' } }
         $line = (T '{0} ГБ {1}, {2} МГц, планок: {3}' '{0} GB {1}, {2} MHz, modules: {3}') -f $total, $ddr, $speed, $mods.Count
         if ($mods.Count -eq 1 -and -not $hw.IsLaptop) {
-            Add-D 'warn' (T 'Одна планка памяти — одноканальный режим' 'One memory stick: single-channel mode') ($line + '. ' + (T 'Вторая такая же планка обычно даёт +10–30% FPS в играх, которые упираются в процессор.' 'A second identical stick usually gives +10-30% FPS in CPU-bound games.'))
+            Add-D 'info' (T 'Обнаружен один модуль памяти' 'One memory module detected') ($line + '. ' + (T 'Проверь конфигурацию каналов и слотов по инструкции к плате.' 'Check channel and slot configuration in the motherboard manual.'))
         }
-        $lowXmp = (-not $hw.IsLaptop) -and (($ddr -eq 'DDR4' -and $speed -le 2400) -or ($ddr -eq 'DDR5' -and $speed -le 4800))
+        $lowXmp = $speed -gt 0 -and (-not $hw.IsLaptop) -and (($ddr -eq 'DDR4' -and $speed -le 2400) -or ($ddr -eq 'DDR5' -and $speed -le 4800))
         if ($lowXmp) {
-            Add-D 'warn' ((T 'Память работает на {0} МГц — похоже, XMP/EXPO выключен' 'Memory runs at {0} MHz: XMP/EXPO looks disabled') -f $speed) ($line + '. ' + (T 'Включи профиль XMP/EXPO в BIOS (см. гайд, раздел BIOS).' 'Enable the XMP/EXPO profile in the BIOS (see the guide, BIOS section).'))
+            Add-D 'info' ((T 'Проверь скорость памяти · {0}' 'Check memory speed · {0}') -f $speed) ($line + '. ' + (T 'Сравни с характеристиками модулей и процессора. По одной частоте нельзя определить состояние XMP/EXPO.' 'Compare against the memory and CPU specifications. Speed alone cannot reveal XMP/EXPO status.'))
         } elseif ($mods.Count -ne 1 -or $hw.IsLaptop) {
             Add-D $(if ($total -lt 16) { 'info' } else { 'ok' }) ((T 'Память: {0}' 'Memory: {0}') -f $line) $(if ($total -lt 16) { T 'Для современных игр лучше 16 ГБ и больше.' '16 GB or more is better for modern games.' } else { '' })
         }
@@ -132,15 +161,14 @@ function Get-Diagnostics($hw) {
 
     # --- Файл подкачки ---
     try {
-        $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
-        if (-not $cs.AutomaticManagedPagefile -and -not (Get-CimInstance Win32_PageFileSetting -ErrorAction Ignore)) {
+        if (Test-PagefileDisabled) {
             Add-D 'bad' (T 'Файл подкачки выключен' 'Page file is turned off') (T 'Игры могут вылетать при нехватке памяти. Включи: Win+R → sysdm.cpl → Дополнительно → Быстродействие → Параметры → Дополнительно → Виртуальная память → «Автоматически выбирать объём».' 'Games may crash when memory runs out. Turn it on: Win+R → sysdm.cpl → Advanced → Performance Settings → Advanced → Virtual memory → "Automatically manage".')
         }
     } catch { Skip-LastError }
 
     # --- Текущее давление на память: помогает отличить нехватку ресурсов от настроек ---
     try {
-        $mem = Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory -ErrorAction Stop
+        $mem = $OptDisplayType::ReadLoad()
         if ($mem.CommitLimit -gt 0) {
             $commit = [math]::Round(100 * $mem.CommittedBytes / $mem.CommitLimit)
             $available = [math]::Round($mem.AvailableMBytes / 1024, 1)

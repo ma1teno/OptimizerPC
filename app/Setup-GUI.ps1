@@ -30,6 +30,7 @@ try {
 . (Join-Path $root 'Options.ps1')
 . (Join-Path $root 'StartupApps.ps1')
 . (Join-Path $root 'Performance-GUI.ps1')
+. (Join-Path $root 'Overview.ps1')
 $script:OptGameExecutable = [string]$pref.GameExecutable
 
 function Show-Fatal($err) {
@@ -322,7 +323,7 @@ function Update-Problems {
 Update-Problems
 foreach ($o in $Options) { $state[$o.Name] = Get-OptDefault $o $hw }
 $saved = Read-JsonFile $choiceFile
-if ($saved) { foreach ($prop in $saved.PSObject.Properties) { if ($state.ContainsKey($prop.Name) -and -not $problem[$prop.Name]) { $state[$prop.Name] = [bool]$prop.Value } } }
+if ($saved) { foreach ($prop in $saved.PSObject.Properties) { if ($prop.Value -is [bool] -and $state.ContainsKey($prop.Name) -and -not $problem[$prop.Name]) { $state[$prop.Name] = [bool]$prop.Value } } }
 
 function Save-Choice { try { Write-JsonFile $choiceFile $state } catch { $null = $_ } }
 function Save-Pref { try { Write-JsonFile $prefFile @{ Lang = $global:OptLang; GameExecutable = $script:OptGameExecutable } } catch { $null = $_ } }
@@ -394,7 +395,7 @@ function New-DialogGrid([string]$intro, [switch]$WithButtons) {
     return @{ Grid = $grid; Panel = $sv.Content }
 }
 
-$navKeys = @($Categories | ForEach-Object Key) + 'tools'
+$navKeys = @('overview') + @($Categories | ForEach-Object Key) + 'tools'
 
 function Update-Summary {
     $avail = @($Options | Where-Object { -not $problem[$_.Name] })
@@ -404,10 +405,16 @@ function Update-Summary {
         $key = $Categories[$i].Key
         $all = @($Options | Where-Object { $_.Cat -eq $key -and -not $problem[$_.Name] })
         $onc = @($all | Where-Object { $state[$_.Name] }).Count
-        $item = $ui.Nav.Items[$i]
+        $item = $ui.Nav.Items[$i + 1]
         if ($item) { $item.Children[0].Text = Get-CatTitle $key; $item.Children[1].Text = (T '{0} из {1}' '{0} of {1}') -f $onc, $all.Count }
     }
-    $t = $ui.Nav.Items[$Categories.Count]
+    $homeItem = $ui.Nav.Items[0]
+    if ($homeItem) {
+        $homeItem.Children[0].Text = T 'Обзор' 'Overview'
+        $homeItem.Children[1].Text = T 'проверка и план' 'checks and plan'
+    }
+    $ui.BtnRun.IsEnabled = $on -gt 0
+    $t = $ui.Nav.Items[$Categories.Count + 1]
     if ($t) { $t.Children[0].Text = T 'Инструменты' 'Tools'; $t.Children[1].Text = T 'проверки, очистка, откат' 'checks, cleanup, undo' }
 }
 
@@ -487,6 +494,7 @@ function Set-Preset([string]$preset) {
 # ------------------------------------------------------------------
 function Get-PlanText {
     $lines = New-Object System.Collections.ArrayList
+    if ($state.GameGpuPreference -and -not $problem.GameGpuPreference) { [void]$lines.Add("GPU  ·  $script:OptGameExecutable") }
     $progOn = @($Options | Where-Object { $_.Kind -eq 'Program' -and $state[$_.Name] })
     [void]$lines.Add(((T 'ПРОГРАММЫ — будут установлены ({0}):' 'PROGRAMS - will be installed ({0}):') -f $progOn.Count))
     if ($progOn) { foreach ($p in $progOn) { [void]$lines.Add("   ✔ $(Get-OptTitle $p)") } } else { [void]$lines.Add('   ' + (T '— ничего' '- none')) }
@@ -541,7 +549,7 @@ function Set-Busy([bool]$busy) {
 }
 
 function Start-Run([string]$scriptName, [string]$extraArgs, [string]$title) {
-    $runDir = Join-Path $env:TEMP ('OptimizerPC-run-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    $runDir = Join-Path $env:TEMP ('OptimizerPC-run-' + [guid]::NewGuid())
     New-Item -ItemType Directory -Path $runDir -Force | Out-Null
     $progress = Join-Path $runDir 'progress.jsonl'
     [IO.File]::WriteAllText($progress, '')
@@ -564,6 +572,7 @@ function Start-Run([string]$scriptName, [string]$extraArgs, [string]$title) {
 
 function Complete-Run($ev) {
     $r = $script:run
+    if ($r.SettingsPath) { Remove-Item -LiteralPath $r.SettingsPath -ErrorAction Ignore }
     $r.Done = $true
     $runTimer.Stop()
     $ui.RunBar.Value = $ui.RunBar.Maximum
@@ -573,7 +582,7 @@ function Complete-Run($ev) {
         $manual = @($ev.manual | Where-Object { $_ }).Count
         if ($ev.aborted) {
             $ui.RunTitle.Text = T 'Настройка остановлена' 'Setup stopped'
-            $ui.RunStep.Text = T 'Изменения до этого места сохранены и откатываются как обычно.' 'Changes made so far are kept and can be undone as usual.'
+            $ui.RunStep.Text = T 'Проверь сообщения ниже перед повторным запуском.' 'Check the messages below before retrying.'
         } elseif ($ev.problems -or $manual) {
             $ui.RunTitle.Text = T 'Готово, но не всё получилось' 'Done, but not everything worked'
             $ui.RunStep.Text = (T 'Шагов с ошибками: {0}. Поставить вручную: {1}. Подробности — в отчёте.' 'Steps with errors: {0}. Install by hand: {1}. See the report for details.') -f $ev.problems, $manual
@@ -591,6 +600,7 @@ function Complete-Run($ev) {
     $ui.BtnBack.Visibility = 'Visible'
     $ui.BtnRestart.Visibility = if ($r.Restart) { 'Visible' } else { 'Collapsed' }
     Start-StateCheck
+    Start-OverviewScan
 }
 
 function Invoke-RunEvent($ev) {
@@ -687,6 +697,7 @@ function Start-StateCheck {
         $r = $res | Select-Object -First 1
         if (-not $r) { return }
         $script:applied = $r.Applied
+        $script:applied.GameGpuPreference = [bool]$script:OptGameExecutable -and (Test-GameGpuPreference $script:OptGameExecutable)
         $script:appxPresent = $r.Present
         Update-Problems
         foreach ($o in $Options) { if ($problem[$o.Name]) { $state[$o.Name] = $false } }
@@ -820,7 +831,7 @@ function Show-Undo {
     $intro = if ($names.Count) {
         T 'Отметь, что вернуть как было до настройки. Драйверы и программы так не откатываются — их удаляют обычным способом. Удалённые приложения Store вернутся по ссылкам на их страницы.' 'Pick what to return to how it was before setup. Drivers and programs are not undone this way, remove them as usual. Removed Store apps come back via links to their Store pages.'
     } else {
-        T 'Откатывать по пунктам нечего: настройка не запускалась или всё уже откачено. Можно вернуть Windows целиком к точке восстановления «OptimizerPC».' 'Nothing to undo item by item: setup was not run or everything was already undone. You can still roll Windows back to the "OptimizerPC" restore point.'
+        T 'Нет доступных записей отката. Проверь журнал или наличие точки восстановления «OptimizerPC».' 'No undo entries available. Check the journal or look for an OptimizerPC restore point.'
     }
     $d = New-DialogGrid $intro -WithButtons
     $w.Content = $d.Grid
@@ -897,11 +908,22 @@ $ToolLoad = {
         $j = Read-JsonFile $dlg.FileName
         if ($j -and $j.PSObject.Properties.Name -contains 'GameExecutable') {
             $script:OptGameExecutable = if (Test-GameExecutable ([string]$j.GameExecutable)) { [string]$j.GameExecutable } else { '' }
+            $script:applied.GameGpuPreference = [bool]$script:OptGameExecutable -and (Test-GameGpuPreference $script:OptGameExecutable)
             Save-Pref; Update-Problems
         }
         $c = if ($j -and $j.Choice) { $j.Choice } else { $j }
         $n = 0
-        if ($c) { foreach ($prop in $c.PSObject.Properties) { if ($state.ContainsKey($prop.Name) -and -not $problem[$prop.Name]) { $state[$prop.Name] = [bool]$prop.Value; $n++ } } }
+        if ($c) {
+            $valid = @($c.PSObject.Properties | Where-Object { $state.ContainsKey($_.Name) -and $_.Value -is [bool] })
+            if ($valid.Count) {
+                foreach ($o in $Options) { $state[$o.Name] = $false }
+                foreach ($prop in $valid) {
+                    if ($problem[$prop.Name] -or ($prop.Name -eq 'GameGpuPreference' -and -not $j.GameExecutable)) { continue }
+                    $state[$prop.Name] = $prop.Value
+                    $n++
+                }
+            }
+        }
         Show-Current; Update-Summary
         [System.Windows.MessageBox]::Show($window, ((T 'Загружено пунктов: {0}' 'Items loaded: {0}') -f $n), 'OptimizerPC') | Out-Null
     }
@@ -924,7 +946,7 @@ function Show-Tools {
             @{ Title = (T 'Сравнить плавность до и после' 'Compare frame times before and after'); Button = (T 'Сравнить CSV' 'Compare CSV'); Action = { Show-FrameComparison }
                Desc = (T 'Две записи PresentMon: средний FPS, 1% low и P99 времени кадра. Помогает проверить эффект настройки.' 'Two PresentMon captures: average FPS, 1% low and P99 frame time. Check whether a setting actually helps.') }
             @{ Title = (T 'Диагностика ПК' 'PC diagnostics'); Button = (T 'Проверить' 'Check'); Action = $ToolDiag
-               Desc = (T 'Частота монитора, XMP и каналы памяти, HDD под системой, файл подкачки, монитор в разъёме материнской платы.' 'Monitor refresh rate, memory XMP and channels, HDD system drive, page file, monitor plugged into the motherboard.') }
+               Desc = (T 'Частота монитора, скорость и количество модулей памяти, HDD под системой, файл подкачки, монитор в разъёме материнской платы.' 'Monitor refresh rate, memory speed and module count, HDD system drive, page file, monitor plugged into the motherboard.') }
             @{ Title = (T 'Что будет сделано' 'What will be done'); Button = (T 'Показать' 'Show'); Action = $ToolPlan
                Desc = (T 'Список всего, что включено сейчас.' 'A list of everything currently enabled.') }
             @{ Title = (T 'Проверка перед настройкой' 'Pre-setup check'); Button = (T 'Проверить' 'Check'); Action = $ToolCheck
@@ -986,6 +1008,7 @@ function Show-Tools {
 function Show-Current {
     $i = $ui.Nav.SelectedIndex
     if ($i -lt 0) { return }
+    if ($navKeys[$i] -eq 'overview') { Show-Overview; $ui.Scroll.ScrollToTop(); return }
     if ($navKeys[$i] -eq 'tools') { Show-Tools } else { Show-Category $navKeys[$i] }
 }
 
@@ -1000,10 +1023,10 @@ function Apply-Lang {
     $ui.PresetLabel.Text = T 'Набор:' 'Preset:'
     $ui.BtnMin.Content = T 'Минимум' 'Minimal'
     $ui.BtnDefaults.Content = T 'Рекомендуемые' 'Recommended'
-    $ui.BtnMax.Content = T 'Максимум' 'Maximum'
-    $ui.BtnMin.ToolTip = T 'Базовые настройки игр и стабильности, без экспериментальных изменений' 'Basic gaming and stability settings without experimental changes'
-    $ui.BtnDefaults.ToolTip = T 'Рекомендуемое для этого компьютера' 'Recommended for this PC'
-    $ui.BtnMax.ToolTip = T 'Расширенный набор. HAGS, изменения прерываний и отключение защиты выбираются вручную' 'Extended selection. HAGS, interrupt changes and disabling protection require manual selection'
+    $ui.BtnMax.Content = T 'Расширенный' 'Extended'
+    $ui.BtnMin.ToolTip = T 'Точка восстановления, игровой режим, оконная оптимизация и выход из экономии энергии. Выбор программ сохранится.' 'Restore point, Game Mode, windowed optimizations and Power saver correction. Keeps program selections.'
+    $ui.BtnDefaults.ToolTip = T 'Базовые настройки, звук, фон Edge и раздача обновлений при поддержке. Выбор программ сохранится.' 'Basic settings, audio, Edge background activity and update sharing where supported. Keeps program selections.'
+    $ui.BtnMax.ToolTip = T 'Рекомендуемые настройки и отключение захвата Xbox Game Bar. Программы выбираются отдельно.' 'Recommended settings plus disabling Xbox Game Bar capture. Program choices are separate.'
     $ui.BtnRun.Content = T 'Запустить настройку' 'Start setup'
     $ui.BtnReport.Content = T 'Открыть отчёт' 'Open report'
     $ui.BtnBack.Content = T 'К настройкам' 'Back to settings'
@@ -1040,8 +1063,17 @@ $ui.BtnMax.Add_Click({ Set-Preset 'max' })
 $ui.BtnRun.Add_Click({
     $avail = @($Options | Where-Object { -not $problem[$_.Name] })
     $on = @($avail | Where-Object { $state[$_.Name] }).Count
-    $restore = if ($state['CreateRestorePoint']) { T 'Сначала создаётся точка восстановления, а каждый пункт потом можно откатить отдельно.' 'A restore point is created first, and every item can be undone on its own later.' } else { T 'Точка восстановления выключена, но каждый пункт можно откатить отдельно.' 'The restore point is off, but every item can still be undone on its own.' }
-    $msg = (T "Запустить настройку Windows?`n`nВключено пунктов: {0} из {1}.`n{2}`n`nХод работы будет виден в этом окне. Нужен интернет. В конце будет предложена перезагрузка.`n`nСписок всего, что будет сделано: Инструменты -> «Что будет сделано»." "Start Windows setup?`n`nEnabled items: {0} of {1}.`n{2}`n`nProgress is shown in this window. Internet is required. You will be offered a restart at the end.`n`nFull list: Tools -> ""What will be done"".") -f $on, $avail.Count, $restore
+    $plan = Get-SelectionSummary $state $problem
+    if (-not $plan.Total) { return }
+    $lines = @((T 'Применить выбранные изменения?' 'Apply selected changes?'),
+        ((T 'Пунктов {0}  ·  Драйверы {1}  ·  Программы {2}  ·  Удаление приложений {3}' 'Items {0}  ·  Drivers {1}  ·  Programs {2}  ·  App removals {3}') -f $on,$plan.Drivers,$plan.Install,$plan.Remove))
+    if ($plan.Sensitive.Count) { $lines += $plan.Sensitive }
+    if ($plan.Remove) { $lines += T 'Удаление затронет всех пользователей. Возврат через Store.' 'App removal affects all users. Reinstall via Store.' }
+    if ($state.GameGpuPreference -and -not $problem.GameGpuPreference) { $lines += $script:OptGameExecutable }
+    if ($state.CreateRestorePoint) { $lines += T 'Сначала программа попытается создать точку восстановления.' 'Setup will first try to create a restore point.' }
+    else { $lines += T 'Создание точки восстановления отключено.' 'Restore point creation is off.' }
+    $lines += T 'Проверь список в разделе «Обзор» → «План изменений».' 'Review the list under Overview → Review plan.'
+    $msg = $lines -join [Environment]::NewLine
     if ([System.Windows.MessageBox]::Show($window, $msg, (T 'Оптимизация ПК' 'PC Optimizer'), 'YesNo', 'Question') -ne 'Yes') { return }
 
     $toggles = [ordered]@{}; $programs = [ordered]@{}; $remove = [ordered]@{}
@@ -1050,9 +1082,12 @@ $ui.BtnRun.Add_Click({
         switch ($o.Kind) { 'Program' { $programs[$o.Name] = $v } 'Remove' { $remove[$o.Name] = $v } default { $toggles[$o.Name] = $v } }
     }
     Save-Choice
-    $settings = Join-Path $env:TEMP 'optimizerpc-settings.json'
-    Write-JsonFile $settings ([ordered]@{ Toggles = $toggles; Programs = $programs; Remove = $remove; GameExecutable = $script:OptGameExecutable })
+    $settings = Join-Path $env:TEMP ("optimizerpc-$([guid]::NewGuid()).json")
+    try { Write-JsonFile $settings ([ordered]@{ Toggles = $toggles; Programs = $programs; Remove = $remove; GameExecutable = $script:OptGameExecutable }) }
+    catch { [void][System.Windows.MessageBox]::Show($window, $_.Exception.Message, 'OptimizerPC'); return }
     Start-Run 'Setup-Windows.ps1' "-SettingsFile `"$settings`"" (T 'Идёт настройка' 'Setting up')
+    if ($script:run -and -not $script:run.Done) { $script:run.SettingsPath = $settings }
+    else { Remove-Item -LiteralPath $settings -ErrorAction Ignore }
 })
 
 $window.Add_Closing({ param($s, $e)
@@ -1063,9 +1098,9 @@ $window.Add_Closing({ param($s, $e)
     }
     Save-Choice
 })
-$window.Add_ContentRendered({ Start-StateCheck; Start-UpdateCheck })
+$window.Add_ContentRendered({ Start-StateCheck; Start-OverviewScan; Start-UpdateCheck })
 
-$ui.Nav.SelectedIndex = [array]::IndexOf($navKeys, 'games')
+$ui.Nav.SelectedIndex = 0
 Apply-Lang
 [void]$window.ShowDialog()
 

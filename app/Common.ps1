@@ -3,7 +3,7 @@
 #  Подключается во все скрипты комплекта через dot-source.
 # ==================================================================
 
-$OptVersion = '1.2.0'
+$OptVersion = '1.3.0'
 $OptRepo    = 'ma1teno/OptimizerPC'
 $OptAppDir  = $PSScriptRoot
 $OptData    = Join-Path $env:ProgramData 'OptimizerPC'   # журнал отката и список применённого
@@ -162,8 +162,18 @@ function Test-Installed([string]$namePattern) {
 }
 
 # ------------------------------------------------------------------
-#  Электропитание
+#  Подкачка и электропитание
 # ------------------------------------------------------------------
+function Test-PagefileDisabled {
+    try {
+        $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+        if ($cs.AutomaticManagedPagefile -ne $false) { return $false }
+        if (Get-CimInstance Win32_PageFileSetting -ErrorAction Stop) { return $false }
+        if (Get-CimInstance Win32_PageFileUsage -ErrorAction Stop) { return $false }
+        return $true
+    } catch { Skip-LastError; return $false }
+}
+
 function Get-ActiveScheme {
     if ((powercfg /getactivescheme | Out-String) -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') { return $Matches[1] }
     return $null
@@ -224,6 +234,7 @@ function Get-HwInfo {
         HasEthernet = ($eth.Count -gt 0)
         HasGpuAudio = $gpuAudio
         Build       = $build
+        Edition     = Get-RegValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' 'EditionID'
     }
 }
 
@@ -235,6 +246,11 @@ function Get-RequirementProblem([string]$req, $hw) {
         'ethernet' { if (-not $hw.HasEthernet) { return (T 'Нет проводной сетевой карты' 'No wired network adapter') } }
         'gpuaudio' { if (-not $hw.HasGpuAudio) { return (T 'Звук через видеокарту не найден' 'No GPU audio device found') } }
         'desktop'  { if ($hw.IsLaptop) { return (T 'Не для ноутбуков' 'Not for laptops') } }
+        'winpolicy' {
+            if ($hw.Build -lt 22621 -or $hw.Edition -notmatch '^(Professional|Enterprise|Education|IoTEnterprise)') {
+                return (T 'Нужна Windows 11 Pro, Enterprise или Education 22H2+' 'Requires Windows 11 Pro, Enterprise or Education 22H2+')
+            }
+        }
         'gameexe'  { if (-not (Test-GameExecutable $script:OptGameExecutable)) { return (T 'Сначала выбери .exe игры' 'Choose the game .exe first') } }
     }
     return $null
@@ -283,13 +299,13 @@ function Get-SteamLibraries {
 $OptJournalFile = Join-Path $OptData 'undo.json'
 $OptAppliedFile = Join-Path $OptData 'applied.json'
 
-function Read-UndoJournal {
-    $j = Read-JsonFile $OptJournalFile
+function Read-UndoJournal($j = (Read-JsonFile $OptJournalFile)) {
     if ($j -and $j.Entries) {
         $entries = @($j.Entries | Where-Object { $_ })
         # В 1.1 GamingTweaks объединял несколько независимых настроек.
         # Переносим только владельца записи: исходные значения для отката сохраняются.
         foreach ($e in $entries) {
+            if ($e.Opt -eq 'CleanTaskbar' -and $e.Type -eq 'reg' -and $e.Name -eq 'AllowNewsAndInterests' -and $e.Path -like '*\Microsoft\Dsh') { $e.Opt = 'DisableWidgets' }
             if ($e.Opt -ne 'GamingTweaks' -or $e.Type -ne 'reg') { continue }
             if ($e.Path -like '*\Control\GraphicsDrivers' -and $e.Name -eq 'HwSchMode') { $e.Opt = 'HardwareGpuScheduling' }
             elseif ($e.Path -like '*\DirectX\UserGpuPreferences' -and $e.Name -eq 'DirectXUserGlobalSettings') { $e.Opt = 'WindowedOptimizations' }

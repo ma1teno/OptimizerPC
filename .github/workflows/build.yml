@@ -78,18 +78,23 @@ jobs:
       - name: Build
         env:
           SIGN_PASS: ${{ secrets.SIGN_PASS }}
-        run: sh build.sh
+        run: |
+          sh build.sh
+          cd dist
+          sha256sum OptimizerPC.exe OptimizerPC.zip > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: OptimizerPC
           path: |
             dist/OptimizerPC.exe
             dist/OptimizerPC.zip
+            dist/SHA256SUMS.txt
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/OptimizerPC.zip
+            dist/SHA256SUMS.txt
             dist/OptimizerPC.exe
           generate_release_notes: true

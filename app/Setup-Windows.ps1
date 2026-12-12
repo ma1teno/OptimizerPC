@@ -42,8 +42,15 @@ $S = @{}                   # переключатели и удаление пр
 $P = [ordered]@{}          # программы: имя -> Id в winget
 foreach ($o in $Options) { if ($o.Kind -ne 'Program') { $S[$o.Name] = Get-OptDefault $o $hw } }
 
-if ($SettingsFile -and (Test-Path -LiteralPath $SettingsFile)) {
-    $cfg = Read-JsonFile $SettingsFile
+if ($SettingsFile -or $RunDir) {
+    $cfg = if ($SettingsFile) { Read-JsonFile $SettingsFile } else { $null }
+    if (-not (Test-SetupSelection $cfg)) {
+        Fail (T 'Файл выбора отсутствует или повреждён. Изменения не применены.' 'Selection file missing or invalid. No changes applied.')
+        Send-Event 'done' @{ aborted = $true; problems = 1; restart = $false; dir = $ReportDir }
+        Stop-Transcript | Out-Null
+        return
+    }
+    foreach ($key in @($S.Keys)) { $S[$key] = $false }
     $script:OptGameExecutable = [string]$cfg.GameExecutable
     foreach ($section in $cfg.Toggles, $cfg.Remove) {
         if (-not $section) { continue }
@@ -298,7 +305,9 @@ foreach ($o in $Options | Where-Object { $_.Kind -eq 'Toggle' -and $S[$_.Name] -
 }
 if ($R.Count) { [void]$steps.Add([pscustomobject]@{ Order = 55; Index = 0; Name = 'RemoveApps'; Title = (T 'Удаление приложений' 'Removing apps'); Run = { Invoke-RemoveApps } }) }
 if ($P.Count) { [void]$steps.Add([pscustomobject]@{ Order = 65; Index = 0; Name = 'Programs'; Title = (T 'Программы через winget' 'Programs via winget'); Run = { Install-Programs } }) }
-[void]$steps.Add([pscustomobject]@{ Order = 95; Index = 0; Name = 'Explorer'; Title = (T 'Перезапуск проводника' 'Restarting Explorer'); Run = { Restart-Explorer } })
+if (Test-ExplorerRestart $steps.Name) {
+    [void]$steps.Add([pscustomobject]@{ Order = 95; Index = 0; Name = 'Explorer'; Title = (T 'Перезапуск проводника' 'Restarting Explorer'); Run = { Restart-Explorer } })
+}
 $steps = @($steps | Sort-Object Order, Index)
 
 $kind = if ($hw.IsLaptop) { T 'ноутбук' 'laptop' } else { T 'настольный ПК' 'desktop PC' }
@@ -313,15 +322,31 @@ if ($user.IsOther) {
     Warn ((T 'Окно UAC подтвердили другой учётной записью. Настройки применяются для «{0}», но программы из winget могут установиться в профиль администратора.' 'UAC was approved with another account. Settings are applied for "{0}", but winget programs may install into the administrator profile.') -f $user.Name)
 }
 
-Open-Journal
+try { Open-Journal; Save-Journal; $script:PersistBeforeChange = $true }
+catch {
+    Fail $_.Exception.Message
+    Stop-Transcript | Out-Null
+    Send-Event 'done' @{ aborted = $true; problems = 1; restart = $false; dir = $ReportDir }
+    return
+}
 $ran = New-Object System.Collections.ArrayList
 $i = 0
 foreach ($st in $steps) {
     $i++
     Start-Step $st.Name $st.Title $i $steps.Count
     try { & $st.Run } catch { Fail ('{0}: {1}' -f (T 'Ошибка' 'Error'), $_.Exception.Message) }
+    if ($st.Name -eq 'CreateRestorePoint' -and $script:Problems.Contains($st.Title) -and -not $script:RestoreConfirmed) { $script:Abort = $true }
     $script:CurOpt = $null
-    Save-Journal
+    if ($script:JournalFailed) {
+        Fail (T 'Не удалось сохранить исходное значение. Настройка остановлена.' 'Could not save an original value. Setup stopped.')
+        $script:Abort = $true
+        break
+    }
+    try { Save-Journal } catch {
+        Fail ((T 'Не удалось сохранить журнал отката. Работа остановлена. ' 'Could not save undo journal. Stopping. ') + $_.Exception.Message)
+        $script:Abort = $true
+        break
+    }
     [void]$ran.Add($st.Name)
     if ($script:Abort) { break }
 }
@@ -350,7 +375,7 @@ $lines = New-Object System.Collections.ArrayList
 [void]$lines.Add("OptimizerPC $OptVersion — $(Get-Date -Format 'yyyy-MM-dd HH:mm')")
 [void]$lines.Add(("{0}: {1}" -f (T 'Компьютер' 'Computer'), $pcLine))
 [void]$lines.Add('')
-if ($script:Abort) { [void]$lines.Add((T 'Настройка остановлена по твоему решению.' 'Setup was stopped at your request.')); [void]$lines.Add('') }
+if ($script:Abort) { [void]$lines.Add((T 'Настройка остановлена.' 'Setup stopped.')); [void]$lines.Add('') }
 if ($script:Problems.Count) {
     [void]$lines.Add((T 'НЕ ВСЁ ПОЛУЧИЛОСЬ:' 'NOT EVERYTHING WORKED:'))
     foreach ($k in $script:Problems.Keys) { foreach ($m in $script:Problems[$k]) { [void]$lines.Add("- $k`: $m") } }

@@ -25,10 +25,15 @@ try {
     foreach ($preset in 'min', 'recommended', 'max') {
         $picked = @($Options | Where-Object { Get-OptPreset $_ $preset $hw })
         Check "$preset leaves experimental options off" (-not ($picked | Where-Object Name -in @('AtlasTweaks', 'GpuMsiMode', 'DisableMemoryIntegrity', 'DefenderGameExclusions', 'ReduceSvchostRam', 'NicNoInterruptModeration', 'UltimatePowerPlan', 'DisableUsbPowerSaving', 'HardwareGpuScheduling')))
-        Check "$preset enables page file and windowed optimization" ($picked.Name -contains 'AutomaticPagefile' -and $picked.Name -contains 'WindowedOptimizations')
+        Check "$preset respects custom paging and enables windowed optimization" ($picked.Name -notcontains 'AutomaticPagefile' -and $picked.Name -contains 'WindowedOptimizations')
     }
+    Check 'Home skips policy controls' ([bool](Get-RequirementProblem 'winpolicy' @{ Build = 26100; Edition = 'Core' }))
+    Check 'Pro supports policy controls' (-not (Get-RequirementProblem 'winpolicy' @{ Build = 26100; Edition = 'Professional' }))
+    Check 'unknown scans do not suggest changes' (@(Get-QuickFixes @{}).Count -eq 0)
+    Check 'quick selection contains only detected issues' ((@(Get-QuickFixes @{ GameOff = $true; PageOff = $true; MaxCpu = 80 }) -join ',') -eq 'GamingTweaks,AutomaticPagefile')
+    Check 'no installs, drivers or removals by default' (-not ($Options | Where-Object { ($_.Kind -ne 'Toggle' -or $_.Cat -eq 'drivers') -and (Get-OptDefault $_ $hw) }))
     $oldSize = $fakeRoot.TotalCount()
-    foreach ($name in 'GamingTweaks', 'WindowedOptimizations', 'DisableGameRecording', 'DisableMouseAcceleration', 'DisableAccessibilityHotkeys', 'HardwareGpuScheduling', 'ReduceDesktopEffects') {
+    foreach ($name in 'GamingTweaks', 'WindowedOptimizations', 'DisableGameRecording', 'DisableMouseAcceleration', 'DisableAccessibilityHotkeys', 'HardwareGpuScheduling', 'ReduceDesktopEffects', 'SleepEdgeTabs', 'DisableWidgets', 'HideSearchHighlights', 'LimitBackgroundDownloads') {
         $o = $Options | Where-Object Name -eq $name
         Check "$name false before apply" (-not (Test-OptApplied $o))
         $script:CurOpt = $name; & $o.Apply
@@ -82,6 +87,19 @@ try {
     $script:MockAutomatic = $true; $script:CurOpt = 'AutomaticPagefile'; $count = $script:Journal.Count; & $o.Apply
     Check 'already automatic does not add undo entries' ($script:Journal.Count -eq $count)
 
+    function Get-CimInstance {
+        param($ClassName, $ErrorAction)
+        if ($script:MissingCounter) { throw 'unavailable' }
+        if ($ClassName -eq 'Win32_ComputerSystem') { return @{ AutomaticManagedPagefile = $script:MockAutomatic } }
+        if ($ClassName -eq $script:PageClass) { return @{ Name = 'pagefile.sys' } }
+    }
+    $script:MockAutomatic = $false
+    Check 'disabled paging detected' (Test-PagefileDisabled)
+    foreach ($script:PageClass in 'Win32_PageFileUsage', 'Win32_PageFileSetting') {
+        Check "manual or active file preserved $script:PageClass" (-not (Test-PagefileDisabled))
+    }
+    $script:MissingCounter = $true
+    Check 'unreadable paging state never triggers quick fix' (-not (Test-PagefileDisabled))
     $script:MockScheme = 'a1841308-3541-4fab-bc81-f71556f20b4a'; $script:Switches = 0
     function powercfg {
         $global:LASTEXITCODE = 0
@@ -97,6 +115,39 @@ try {
     function powercfg { $global:LASTEXITCODE = 5; if ($args[0] -eq '/getactivescheme') { 'Power Scheme GUID: a1841308-3541-4fab-bc81-f71556f20b4a' } }
     $threw = $false; try { & $o.Apply } catch { $threw = $true }
     Check 'failed power change throws instead of reporting success' $threw
+
+    $Error.Clear()
+    $script:MockAc = 85; $script:DcWrites = 0
+    function powercfg {
+        $global:LASTEXITCODE = 0
+        switch ($args[0]) {
+            '/getactivescheme' { "Power Scheme GUID: $script:MockScheme" }
+            '/query' { '0x{0:X8} 0x00000032' -f $script:MockAc }
+            '/setacvalueindex' { $script:MockAc = [int]$args[4] }
+            '/setdcvalueindex' { $script:DcWrites++ }
+        }
+    }
+    $script:CurOpt = 'RestoreCpuCeiling'
+    & ($Options | Where-Object Name -eq $script:CurOpt).Apply
+    Check 'AC ceiling restored without battery change' ($script:MockAc -eq 100 -and $script:DcWrites -eq 0)
+    Save-Journal; Open-Journal
+    Undo-TestOption 'RestoreCpuCeiling'
+    Check 'AC ceiling undo leaves battery alone' ($script:MockAc -eq 85 -and $script:DcWrites -eq 0)
+    Check 'journal replacement retains backup' (Test-Path -LiteralPath "$OptJournalFile.bak")
+
+    $load = Get-LoadSummary @(
+        @{ Total = 100; Idle = 10; CommitLimit = 100; CommittedBytes = 20; AvailableMBytes = 2048 }
+        @{ Total = 200; Idle = 30; CommitLimit = 100; CommittedBytes = 95; AvailableMBytes = 512 }
+        @{ Total = 500; Idle = 210; CommitLimit = 200; CommittedBytes = 100; AvailableMBytes = 4096 }
+    )
+    Check 'CPU average weighted by time and busiest interval' ($load.Cpu -eq 50 -and $load.PeakCpu -eq 80)
+    Check 'headroom uses lowest RAM and highest commit ratio' ($load.MinRam -eq 0.5 -and $load.MaxCommit -eq 95)
+    Check 'unavailable load does not show fake zeros' ($null -eq (Get-LoadSummary @(@{ CommitLimit = 0 })))
+    foreach ($preset in 'min','recommended','max') {
+        $pro = @{ Build = 26100; Edition = 'Professional' }
+        $plan = @($Options | Where-Object { Get-OptPreset $_ $preset $pro })
+        Check "bounded preset $preset" ($plan.Count -eq @{ min = 4; recommended = 7; max = 8 }[$preset] -and -not ($plan | Where-Object Kind -ne 'Toggle'))
+    }
 
     # Exact expected frame statistics; NaN/zero/negative data cannot skew results.
     $csv = Join-Path $tmp 'capture.csv'
@@ -126,6 +177,16 @@ try {
     Add-Content -LiteralPath $csv -Value 'game.exe,20,0xDEF,10'
     $threw = $false; try { Get-FrameTimeSummary $csv } catch { $threw = $true }
     Check 'multiple swap chains in same process rejected' $threw
+
+    $script:PersistBeforeChange = $true
+    $script:CurOpt = 'SleepEdgeTabs'
+    $savedPath = $OptJournalFile
+    $OptJournalFile = Join-Path $game2 'cannot-write.json'
+    $beforeCount = $fakeRoot.TotalCount()
+    Set-Reg 'HKLM:\SOFTWARE\JournalTest' 'MustNotAppear' 1
+    Check 'journal failure blocks registry write' ($script:JournalFailed -and $fakeRoot.TotalCount() -eq $beforeCount)
+    $script:PersistBeforeChange = $false
+    $OptJournalFile = $savedPath
 
     $legacy = @(
         @{ Type = 'reg'; Opt = 'GamingTweaks'; Path = 'HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; Name = 'HwSchMode'; Value = 1 }

@@ -15,6 +15,7 @@ function New-PerformanceControls {
         $dlg.Filter = (T 'Приложение игры (*.exe)|*.exe' 'Game executable (*.exe)|*.exe')
         if ($dlg.ShowDialog($window) -and (Test-GameExecutable $dlg.FileName)) {
             $script:OptGameExecutable = $dlg.FileName
+            $script:applied.GameGpuPreference = Test-GameGpuPreference $script:OptGameExecutable
             Update-Problems
             $state.GameGpuPreference = $true
             Save-Pref; Save-Choice; Show-Current; Update-Summary

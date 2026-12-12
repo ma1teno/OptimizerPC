@@ -87,21 +87,38 @@ function Ask([string]$text) {
 # ------------------------------------------------------------------
 $script:Journal     = New-Object System.Collections.ArrayList
 $script:JournalKeys = @{}
+$script:PersistBeforeChange = $false
+$script:JournalFailed = $false
 
 function Open-Journal {
+    $savedJournal = $null
+    if ([IO.File]::Exists($OptJournalFile)) {
+        $savedJournal = Read-JsonFile $OptJournalFile
+        if ($null -eq $savedJournal -or $savedJournal.Version -ne 1 -or $savedJournal.Entries -isnot [array] -or
+            @($savedJournal.Entries | Where-Object { -not $_.Opt -or -not $_.Type }).Count) {
+            throw (T 'Журнал отката повреждён. Файл сохранён без изменений.' 'Invalid undo journal. The file has been left intact.')
+        }
+    }
     $script:Journal.Clear(); $script:JournalKeys.Clear()
-    foreach ($e in Read-UndoJournal) {
+    foreach ($e in (Read-UndoJournal $savedJournal)) {
         [void]$script:Journal.Add($e)
         if ($e.Key) { $script:JournalKeys[$e.Key] = $true }
     }
 }
 function Save-Journal {
-    try { Write-JsonFile $OptJournalFile ([ordered]@{ Version = 1; Entries = @($script:Journal) }) 8 } catch { Skip-LastError }
+    $tempJournal = "$OptJournalFile.$([guid]::NewGuid()).tmp"
+    try {
+        Write-JsonFile $tempJournal ([ordered]@{ Version = 1; Entries = @($script:Journal) }) 8
+        if ([IO.File]::Exists($OptJournalFile)) {
+            [IO.File]::Replace($tempJournal, $OptJournalFile, "$OptJournalFile.bak")
+        } else { [IO.File]::Move($tempJournal, $OptJournalFile) }
+    } finally { if ([IO.File]::Exists($tempJournal)) { [IO.File]::Delete($tempJournal) } }
 }
 
 # Запись в журнал. По Key при повторных запусках сохраняется самое первое (исходное) значение.
 function Add-UndoEntry([hashtable]$e) {
     if (-not $script:CurOpt) { return }
+    if ($script:JournalFailed) { throw (T 'Запись журнала остановлена' 'Journal writes stopped') }
     if ($e.Key) {
         $e.Key = $e.Key.ToLower()
         if ($script:JournalKeys.ContainsKey($e.Key)) { return }
@@ -110,6 +127,15 @@ function Add-UndoEntry([hashtable]$e) {
     $e['Opt'] = $script:CurOpt
     $e['Time'] = (Get-Date -Format s)
     [void]$script:Journal.Add([pscustomobject]$e)
+    if ($script:PersistBeforeChange) {
+        try { Save-Journal }
+        catch {
+            $script:JournalFailed = $true
+            $script:Journal.RemoveAt($script:Journal.Count - 1)
+            if ($e.Key) { $script:JournalKeys.Remove($e.Key) }
+            throw
+        }
+    }
 }
 
 function Remove-JournalOpt([string]$opt) {
@@ -166,7 +192,7 @@ function Save-RegState([string]$path, [string]$name) {
             if ($missing) { $e.NewKey = $p.Id.Substring(0, $p.Id.Length - $p.Sub.Length) + $missing }
         }
         Add-UndoEntry $e
-    } catch { Skip-LastError }
+    } catch { throw }
 }
 
 function Set-Reg {
@@ -201,8 +227,9 @@ function Remove-RegValue([string]$Path, [string]$Name) {
 # ------------------------------------------------------------------
 function Set-PowerIndex([string]$sub, [string]$setting, [int64]$value, [switch]$AcOnly) {
     $scheme = Get-ActiveScheme
-    if (-not $scheme) { $scheme = 'SCHEME_CURRENT' }
+    if (-not $scheme) { throw 'Cannot read active power scheme' }
     $old = Get-PowerIndex $sub $setting $scheme
+    if (-not $old) { throw "Cannot read powercfg $sub $setting" }
     if ($old) { Add-UndoEntry @{ Type = 'power'; Key = "power|$scheme|$sub|$setting"; Scheme = $scheme; Sub = $sub; Setting = $setting; Ac = $old.Ac; Dc = $old.Dc; AcOnly = [bool]$AcOnly } }
     powercfg /setacvalueindex $scheme $sub $setting $value | Out-Null
     if ($LASTEXITCODE -ne 0) { Write-Error "powercfg $sub $setting (AC): $LASTEXITCODE" -ErrorAction SilentlyContinue }
@@ -211,6 +238,7 @@ function Set-PowerIndex([string]$sub, [string]$setting, [int64]$value, [switch]$
         if ($LASTEXITCODE -ne 0) { Write-Error "powercfg $sub $setting (DC): $LASTEXITCODE" -ErrorAction SilentlyContinue }
     }
     powercfg /setactive $scheme | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "powercfg /setactive: $LASTEXITCODE" }
 }
 
 function Disable-ServiceKeepState([string]$name) {
@@ -295,8 +323,13 @@ function Undo-Entry($e) {
         'reg' { Restore-Reg $e }
         'power' {
             powercfg /setacvalueindex $e.Scheme $e.Sub $e.Setting $e.Ac | Out-Null
-            if (-not $e.AcOnly) { powercfg /setdcvalueindex $e.Scheme $e.Sub $e.Setting $e.Dc | Out-Null }
+            if ($LASTEXITCODE -ne 0) { throw "powercfg /setacvalueindex: $LASTEXITCODE" }
+            if (-not $e.AcOnly) {
+                powercfg /setdcvalueindex $e.Scheme $e.Sub $e.Setting $e.Dc | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "powercfg /setdcvalueindex: $LASTEXITCODE" }
+            }
             powercfg /setactive SCHEME_CURRENT | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "powercfg /setactive: $LASTEXITCODE" }
         }
         'pagefile' {
             $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
@@ -315,33 +348,32 @@ function Undo-Entry($e) {
         'svc' { if ($e.WasRunning) { Start-Service -Name $e.Name } }
         'dns' {
             $a = Get-AdapterByGuid $e.Guid
-            if ($a) {
-                $old = @("$($e.V4) $($e.V6)" -split '[,\s]+' | Where-Object { $_ })
-                if ($old.Count) { Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses $old }
-                else { Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ResetServerAddresses }
-                Clear-DnsClientCache
-            }
+            if (-not $a) { throw (T 'Сетевой адаптер недоступен' 'Network adapter unavailable') }
+            $old = @("$($e.V4) $($e.V6)" -split '[,\s]+' | Where-Object { $_ })
+            if ($old.Count) { Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses $old }
+            else { Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ResetServerAddresses }
+            Clear-DnsClientCache
         }
         'nic' {
             $a = Get-AdapterByGuid $e.Guid
-            if ($a) {
-                if ("$($e.Value)" -ne '') { Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $e.Keyword -RegistryValue $e.Value -NoRestart }
-                else { Reset-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $e.Keyword -NoRestart }
-                $script:RestartNics[$a.Name] = $true
-            }
+            if (-not $a) { throw (T 'Сетевой адаптер недоступен' 'Network adapter unavailable') }
+            if ("$($e.Value)" -ne '') { Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $e.Keyword -RegistryValue $e.Value -NoRestart }
+            else { Reset-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $e.Keyword -NoRestart }
+            $script:RestartNics[$a.Name] = $true
         }
         'nicpm' {
             $a = Get-AdapterByGuid $e.Guid
-            if ($a) {
-                $params = @{ Name = $a.Name; NoRestart = $true }
-                foreach ($pp in $e.Settings.PSObject.Properties) { $params[$pp.Name] = $pp.Value }
-                Set-NetAdapterPowerManagement @params
-                $script:RestartNics[$a.Name] = $true
-            }
+            if (-not $a) { throw (T 'Сетевой адаптер недоступен' 'Network adapter unavailable') }
+            $params = @{ Name = $a.Name; NoRestart = $true }
+            foreach ($pp in $e.Settings.PSObject.Properties) { $params[$pp.Name] = $pp.Value }
+            Set-NetAdapterPowerManagement @params
+            $script:RestartNics[$a.Name] = $true
         }
         'devpower' {
-            Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable -ErrorAction Ignore |
-                Where-Object { $_.InstanceName -eq $e.Instance } | Set-CimInstance -Property @{ Enable = $true }
+            $device = Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable -ErrorAction Stop |
+                Where-Object { $_.InstanceName -eq $e.Instance }
+            if (-not $device) { throw (T 'Устройство недоступно' 'Device unavailable') }
+            $device | Set-CimInstance -Property @{ Enable = $true } -ErrorAction Stop
         }
         'pnp'      { Enable-PnpDevice -InstanceId $e.Id -Confirm:$false }
         'defender' { Remove-MpPreference -ExclusionPath $e.Path }
@@ -358,8 +390,10 @@ function Undo-Entry($e) {
                     if ($od) { Open-AsUser $od } else { Open-AsUser 'https://www.microsoft.com/microsoft-365/onedrive/download' }
                     return (T 'Установка OneDrive открыта — пройди её.' 'OneDrive setup was opened, click through it.')
                 }
+                default { throw (T 'Неизвестное действие отката' 'Unknown undo action') }
             }
         }
+        default { throw (T 'Неизвестная запись отката' 'Unknown undo entry') }
     }
     return $null
 }

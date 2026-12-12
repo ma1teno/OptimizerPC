@@ -39,7 +39,7 @@ function Split-RegPath([string]$path) {
     if ($path -match '^(HKU|HKEY_USERS):?\\(.*)$') { return @{ Root = $global:FakeHKU; Sub = $Matches[2]; Id = 'HKU\' + $Matches[2] } }
     throw "bad $path"
 }
-function Get-HwInfo { [pscustomobject]@{ Vendors = @('intel'); Gpus = @(); IsLaptop = $false; RamGB = 16; HasEthernet = $false; HasGpuAudio = $false; Build = 26100 } }
+function Get-HwInfo { [pscustomobject]@{ Vendors = @('intel'); Gpus = @(); IsLaptop = $false; RamGB = 16; HasEthernet = $false; HasGpuAudio = $false; Build = 26100; Edition = 'Professional' } }
 function Enable-ComputerRestore { }
 function Get-ComputerRestorePoint { $global:FakePoints }
 function Checkpoint-Computer { if ($global:FakeRestoreCreates) { $global:FakePoints = @($global:FakePoints) + [pscustomobject]@{ SequenceNumber = @($global:FakePoints).Count + 1; Description = 'OptimizerPC' } } else { Write-Error 'restore off' } }
@@ -58,6 +58,7 @@ $OptData = Join-Path $global:FakeWork 'data'
 $OptJournalFile = Join-Path $OptData 'undo.json'
 $OptAppliedFile = Join-Path $OptData 'applied.json'
 if ($global:FakeAskOverride) { function Ask { $global:FakeAsk } }
+if ($global:FakeUndoError) { function Undo-Entry { throw 'simulated undo failure' } }
 if ($global:FakeFailOption) { ($Options | Where-Object Name -eq 'DarkTheme').Apply = { Fail 'simulated failure' } }
 '@ | Set-Content (Join-Path $work 'Mocks.ps1') -Encoding UTF8
 foreach ($s in 'Setup-Windows.ps1', 'Undo-Setup.ps1') {
@@ -157,6 +158,31 @@ $afterFailure = Read-JsonFile (Join-Path $work 'data\applied.json')
 Check 'failed option reported and not marked applied' ($failedDone.problems -eq 1 -and -not $afterFailure.Toggles.DarkTheme)
 $global:FakeFailOption = $false
 
+foreach ($fixture in 'single','failedUndo','retry','corrupt') { New-Item -ItemType Directory -Path (Join-Path $work $fixture) | Out-Null }
+# A GUI run with bad input must never fall back to recommended switches.
+foreach ($bad in 'missing','{','{"Toggles":{"GamingTweaks":"false"}}','{"Toggles":{"Steam":true}}','{"Toggles":{}}') {
+    $dir = Join-Path $work ([guid]::NewGuid().ToString())
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    $source = "$dir.json"
+    if ($bad -ne 'missing') { [IO.File]::WriteAllText($source, $bad) }
+    & (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $source -Lang ru -RunDir $dir -GuiPid 0
+    $events = Read-Events $dir
+    Check "refuse unsafe selection $bad" (($events | Where-Object t -eq 'done').aborted -and -not ($events | Where-Object t -eq 'step'))
+}
+Write-JsonFile $settings @{ Toggles = @{ GamingTweaks = $true } }
+& (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang ru -RunDir (Join-Path $work 'single') -GuiPid 0
+Check 'partial selection applies one option without Explorer restart' (@(Read-Events (Join-Path $work 'single') | Where-Object t -eq 'step').Count -eq 1)
+$global:FakeUndoError = $true
+& (Join-Path $work 'Undo-Setup.ps1') -Lang ru -RunDir (Join-Path $work 'failedUndo') -GuiPid 0
+Check 'failed undo retains journal' ((Read-JsonFile (Join-Path $work 'data/undo.json')).Entries.Opt -contains 'GamingTweaks')
+Check 'failed undo reported' (($null -ne (Read-Events (Join-Path $work 'failedUndo') | Where-Object t -eq 'fail')))
+$global:FakeUndoError = $false
+& (Join-Path $work 'Undo-Setup.ps1') -Lang ru -RunDir (Join-Path $work 'retry') -GuiPid 0
+Check 'retry clears journal' ((Read-JsonFile (Join-Path $work 'data/undo.json')).Entries.Count -eq 0)
+$journalPath = Join-Path $work 'data/undo.json'
+[IO.File]::WriteAllText($journalPath, 'broken')
+& (Join-Path $work 'Setup-Windows.ps1') -SettingsFile $settings -Lang ru -RunDir (Join-Path $work 'corrupt') -GuiPid 0
+Check 'bad journal preserved without starting setup' ([IO.File]::ReadAllText($journalPath) -eq 'broken' -and (Read-Events (Join-Path $work 'corrupt') | Where-Object t -eq 'done').aborted)
 Remove-Item -Recurse -Force $work
 [Console]::WriteLine("passed: $global:TestPasses, failed: $global:TestFails")
 exit ([int]($global:TestFails -gt 0))

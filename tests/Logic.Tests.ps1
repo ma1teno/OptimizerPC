@@ -176,7 +176,7 @@ Check 'nic after programs, metered after nic' ((Pos 'Programs') -lt (Pos 'NicNoI
 Check 'explorer restart before guide, guide last' ((Pos 'Explorer') -lt (Pos 'GuidesToDesktop') -and $seq[-1] -eq 'GuidesToDesktop')
 
 # ================= Электропитание: разбор вывода powercfg =================
-function powercfg { $global:pcArgs = $args; if ($args[0] -eq '/getactivescheme') { 'Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)' } else { @(
+function powercfg { $global:LASTEXITCODE = 0; $global:pcArgs = $args; if ($args[0] -eq '/getactivescheme') { 'Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)' } else { @(
 'Идентификатор подгруппы: 0012ee47-9041-4b5d-9b77-535fba8b1442  (Жесткий диск)',
 '  Идентификатор параметра питания: 6738e2c4-e8a5-4a42-b16a-e040e769756e  (Отключать жесткий диск через)',
 '  Минимальное возможное значение: 0x00000000', '  Максимальное возможное значение: 0xffffffff', '  Приращение: 0x00000001',
